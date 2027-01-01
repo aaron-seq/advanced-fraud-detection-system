@@ -137,12 +137,19 @@ class TestDiscrimination:
             > typical["logistic_regression"].fraud_probability
         )
 
-    def test_missing_features_default_to_zero_without_raising(self, artefacts):
+    @pytest.mark.parametrize("features", [{}, {"V1": 1.0}])
+    def test_missing_features_are_no_evidence_not_a_typical_row(self, artefacts, features):
+        """
+        Absent features used to be filled with 0.0, the average of every
+        component, so a request that sent none scored as an ordinary purchase.
+        """
         service = FraudDetectionService._load_model_service(str(artefacts))
 
-        prediction = service.predict({"V1": 1.0})["logistic_regression"]
+        prediction = service.predict(features)["logistic_regression"]
 
-        assert 0.0 <= prediction.fraud_probability <= 1.0
+        assert prediction.fraud_probability == 0.5
+        assert prediction.confidence == 0.0
+        assert prediction.features_used == []
 
 
 class TestHeuristicIsDistinguishable:

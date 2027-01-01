@@ -29,7 +29,6 @@ from src.block.models import (
     Transaction,
     UserProfile,
 )
-from src.utils.error_handling import MLModelError
 
 
 def create_mock_dependencies():
@@ -226,30 +225,37 @@ class TestFraudDetectionBlock:
             or "limited" in str(result.explanation).lower()
         )
 
-    def test_detect_fraud_ml_model_failure_fallback(self):
-        """Test fallback when ML models fail."""
+    @pytest.mark.parametrize("amount", [1.0, 300.0, 50_000.0])
+    def test_a_model_failure_is_never_approved(self, amount):
+        """
+        A transaction the model could not score has not been checked, so it
+        goes to a person whatever its size.
+        """
         deps = create_mock_dependencies()
-
-        # Simulate ML model failure
-        deps["ml_model_service"].predict.side_effect = MLModelError("Model inference failed")
-
+        deps["ml_model_service"].predict.side_effect = ValueError("bad row in column V7")
         block = FraudDetectionBlock(**deps)
 
-        transaction = Transaction(
-            id="txn_005",
-            user_id="user_111",
-            amount=300.0,
-            features={},
+        result = block.detect_fraud(
+            Transaction(id="txn_005", user_id="user_111", amount=amount),
+            request_id="req_fail_ml",
         )
 
-        result = block.detect_fraud(transaction, request_id="req_fail_ml")
+        assert result.decision == Decision.REVIEW
+        assert result.request_id == "req_fail_ml"
 
-        # Should use rule-based fallback
-        assert result.decision in (Decision.APPROVE, Decision.ADDITIONAL_AUTH_REQUIRED)
-        assert (
-            "rule" in str(result.explanation).lower()
-            or "fallback" in str(result.explanation).lower()
-        )
+    @pytest.mark.parametrize("dependency", ["ml_model_service", "user_profile_repository"])
+    def test_internal_error_text_stays_out_of_the_result(self, dependency):
+        """The result is returned to the caller; the detail belongs in the log."""
+        deps = create_mock_dependencies()
+        failing = deps[dependency]
+        for method in ("predict", "get_by_user_id"):
+            getattr(failing, method).side_effect = RuntimeError("internal detail 8472")
+        block = FraudDetectionBlock(**deps)
+
+        result = block.detect_fraud(Transaction(id="t", user_id="u", amount=10.0))
+
+        assert result.decision == Decision.REVIEW
+        assert "8472" not in str(result.to_dict())
 
     def test_detect_fraud_generates_explanation(self):
         """Test that fraud detection generates explanation."""
