@@ -321,3 +321,6 @@ describes, not in a public issue.
 ## License
 
 [MIT](LICENSE). Made by [Aaron Emmanuel Xavier Sequeira](https://github.com/aaron-seq).
+
+Earlier versions included work by Sagnik Ghosh and Luís Fernando Torres. Their
+licenses are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

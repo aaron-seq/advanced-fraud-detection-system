@@ -6,6 +6,11 @@ releases yet; the code calls itself 2.9.0.
 
 ## Unreleased
 
+### Added
+
+- `THIRD_PARTY_NOTICES.md`, with credit and licenses for earlier work by Sagnik
+  Ghosh and Luís Fernando Torres.
+
 ### Changed
 
 - When a model or a payment check fails, the decision is `review`.
