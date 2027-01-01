@@ -264,28 +264,21 @@ class FraudDetectionBlock:
             )
             return self._fallback_fraud_check(transaction, request_id, str(e))
 
-        except MLModelError as e:
-            # ML model failed - use rule-based fallback
-            logger.warning(
-                "ML model failed, using rule-based fallback",
-                extra={"error": str(e), "request_id": request_id},
-            )
-            return self._rule_based_fraud_check(transaction, request_id, str(e))
-
         except Exception as e:
-            # Unexpected error - log and return safe default
+            # Anything else, a failed model included, goes to a person. The
+            # transaction has not been scored, so it must not be approved.
             handle_error(
                 e,
-                context={
-                    "transaction_id": transaction.id,
-                    "request_id": request_id,
-                    "unexpected_error": True,
-                },
+                context={"transaction_id": transaction.id, "request_id": request_id},
                 reraise=False,
             )
 
-            # Default to manual review for safety
-            return FraudDetectionResult.from_error(error=str(e), request_id=request_id)
+            # The result is returned to the caller, so it points at the log
+            # instead of carrying the exception text.
+            return FraudDetectionResult.from_error(
+                error=f"Scoring failed; see the server log for request {request_id}",
+                request_id=request_id,
+            )
 
     def _get_user_profile(self, user_id: str) -> UserProfile:
         """Get user profile or create default for new users."""
@@ -323,7 +316,7 @@ class FraudDetectionBlock:
                 "Payment validation failed", extra={"error": str(e), "request_id": request_id}
             )
             # Return high-risk result on validation failure
-            return PaymentValidationResult.denied(reason=f"Payment validation error: {e!s}")
+            return PaymentValidationResult.denied(reason="Payment validation failed")
 
     def _get_ml_predictions(
         self, features: dict[str, float], request_id: str | None
@@ -582,37 +575,6 @@ class FraudDetectionBlock:
             contributing_factors=contributing_factors,
             explanation={
                 "summary": "Limited validation available, additional authentication required",
-                "fallback_reason": error,
-            },
-            model_version=self.config.model_version,
-            request_id=request_id,
-        )
-
-    def _rule_based_fraud_check(
-        self, transaction: Transaction, request_id: str | None, error: str
-    ) -> FraudDetectionResult:
-        """Rule-based fallback when ML models fail."""
-        # Simple rules
-        risk_score = 30.0
-
-        if transaction.amount > 10000:
-            risk_score += 30.0
-
-        hour = transaction.timestamp.hour
-        if 2 <= hour <= 5:
-            risk_score += 20.0
-
-        risk_level = RiskLevel.MEDIUM if risk_score > 50 else RiskLevel.LOW
-        decision = Decision.ADDITIONAL_AUTH_REQUIRED if risk_score > 50 else Decision.APPROVE
-
-        return FraudDetectionResult(
-            decision=decision,
-            risk_score=risk_score,
-            risk_level=risk_level,
-            fraud_probability=risk_score / 100,
-            contributing_factors=ContributingFactors(),
-            explanation={
-                "summary": "Rule-based analysis due to model unavailability",
                 "fallback_reason": error,
             },
             model_version=self.config.model_version,

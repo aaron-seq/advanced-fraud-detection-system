@@ -111,16 +111,20 @@ def load_dataset(path: str | Path | None = None, *, rows: int = ULB_ROWS) -> Dat
     Load the ULB dataset from ``path``, or generate a calibrated stand-in.
 
     Args:
-        path: location of creditcard.csv. When None or absent, data is
-            generated instead and labelled as such.
+        path: location of creditcard.csv. When None, data is generated
+            instead and labelled as such.
         rows: row count for the generated fallback only.
-    """
-    if path is not None:
-        csv_path = Path(path)
-        if csv_path.is_file():
-            return _load_csv(csv_path)
 
-    return generate_calibrated(rows=rows)
+    Raises:
+        FileNotFoundError: if ``path`` is given and is not a file.
+    """
+    if path is None:
+        return generate_calibrated(rows=rows)
+
+    csv_path = Path(path)
+    if not csv_path.is_file():
+        raise FileNotFoundError(f"dataset not found: {csv_path}")
+    return _load_csv(csv_path)
 
 
 def _load_csv(path: Path) -> Dataset:

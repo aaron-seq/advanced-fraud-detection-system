@@ -118,3 +118,11 @@ jobs:
           pip install build twine
           python -m build
           twine check dist/*
+
+      # twine only checks metadata. The wheel was built with no code in it
+      # while the step above stayed green.
+      - name: Check the wheel contains the code
+        run: |
+          for file in app/main.py src/block/fraud_detection_block.py; do
+            unzip -l dist/*.whl "$file"
+          done

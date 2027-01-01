@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from src.analytics import BusinessMetricsCollector
+from src.analytics.business_metrics import MAX_DECISIONS
 from src.block.fraud_detection_block import FraudDetectionBlock, FraudDetectionConfig
 from src.block.models import (
     DeviceFingerprint,
@@ -128,10 +129,32 @@ class JoblibEnsembleModel:
     def predict(self, features: dict[str, float]) -> dict[str, MLPrediction]:
         import numpy as np
 
+        missing = [name for name in self._feature_names if name not in features]
+        if missing:
+            # Filling the gaps with 0.0 would score an average, unremarkable
+            # row. As in the heuristic, absent features are not evidence of
+            # legitimacy, so this reports that the model has no opinion.
+            logger.warning(
+                "%d of %d model features missing (first: %s); not scoring",
+                len(missing),
+                len(self._feature_names),
+                missing[0],
+            )
+            return {
+                name: MLPrediction(
+                    model_name=name,
+                    model_version=self._version,
+                    fraud_probability=0.5,
+                    confidence=0.0,
+                    features_used=[],
+                )
+                for name in self._models
+            }
+
         # Column order comes from feature_names.joblib. Reconstructing a row
         # from a dict in any other order would silently score the wrong values
         # into the wrong coefficients.
-        row = np.array([[features.get(name, 0.0) for name in self._feature_names]])
+        row = np.array([[features[name] for name in self._feature_names]])
 
         if self._scaler is not None:
             row = self._scaler.transform(row)
@@ -360,7 +383,9 @@ class FraudDetectionService:
         """
         report = self.metrics.generate_report(period_days=days_back)
         report["realtime"] = self.metrics.get_realtime_stats()
-        report["source"] = "in-process counters since startup; not persisted"
+        report["source"] = (
+            f"in-process counters since startup, newest {MAX_DECISIONS:,} decisions; not persisted"
+        )
         report["model"] = self.model_health()
         return report
 

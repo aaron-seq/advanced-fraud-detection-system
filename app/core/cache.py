@@ -35,7 +35,8 @@ def get_redis_client() -> redis.Redis:
             socket_keepalive=True,
             health_check_interval=30,
         )
-        logger.info("Redis client initialized for %s", settings.redis_url)
+        # Not the URL: it can carry the password.
+        logger.info("Redis client initialized")
 
     return _redis_client
 
