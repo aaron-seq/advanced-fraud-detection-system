@@ -132,24 +132,11 @@ class JoblibEnsembleModel:
         missing = [name for name in self._feature_names if name not in features]
         if missing:
             # Filling the gaps with 0.0 would score an average, unremarkable
-            # row. As in the heuristic, absent features are not evidence of
-            # legitimacy, so this reports that the model has no opinion.
-            logger.warning(
-                "%d of %d model features missing (first: %s); not scoring",
-                len(missing),
-                len(self._feature_names),
-                missing[0],
+            # row. Raising sends the transaction to review.
+            raise ValueError(
+                f"{len(missing)} of {len(self._feature_names)} model features are missing, "
+                f"starting with {missing[0]}"
             )
-            return {
-                name: MLPrediction(
-                    model_name=name,
-                    model_version=self._version,
-                    fraud_probability=0.5,
-                    confidence=0.0,
-                    features_used=[],
-                )
-                for name in self._models
-            }
 
         # Column order comes from feature_names.joblib. Reconstructing a row
         # from a dict in any other order would silently score the wrong values
@@ -259,7 +246,7 @@ class FraudDetectionService:
         try:
             for artefact in artefacts:
                 if artefact.stem == "feature_names":
-                    feature_names = joblib.load(artefact)
+                    feature_names = list(joblib.load(artefact))
                 elif artefact.stem == "scaler":
                     scaler = joblib.load(artefact)
                 else:
@@ -322,11 +309,10 @@ class FraudDetectionService:
 
         try:
             report = json.loads(metrics.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            logger.warning("Could not read %s: %s", metrics, exc)
+            return str(report["trained_at"])
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            logger.warning("Could not read a version from %s: %s", metrics, exc)
             return "unknown"
-
-        return str(report.get("trained_at", "unknown"))
 
     def model_health(self) -> dict[str, Any]:
         """Report which scorer is active and whether it is a trained model."""

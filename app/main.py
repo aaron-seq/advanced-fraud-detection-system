@@ -5,8 +5,8 @@ Thin HTTP layer. All detection logic lives in src/block; this module only
 translates HTTP to domain objects and back.
 """
 
+import json
 import logging
-import math
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -15,7 +15,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import Response
 from sqlalchemy import text
 
 from app.core.cache import CacheManager, close_redis_client
@@ -29,13 +29,14 @@ from app.models.transaction_models import (
     TransactionResponse,
 )
 from app.services.fraud_detection_service import FraudDetectionService
+from app.utils.body_limit import BodySizeLimitMiddleware
 from app.utils.monitoring import RequestMonitoringMiddleware
 from app.utils.rate_limiting import RateLimitingMiddleware
 
 settings = get_application_settings()
 
 logging.basicConfig(
-    level=settings.log_level,
+    level=settings.log_level.upper(),
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     handlers=(
         [logging.FileHandler(settings.log_file), logging.StreamHandler()]
@@ -87,6 +88,8 @@ def create_fraud_detection_application() -> FastAPI:
         allow_headers=["Authorization", "Content-Type"],
     )
     app.add_middleware(RequestMonitoringMiddleware)
+    app.add_middleware(BodySizeLimitMiddleware)
+    # Added last, so it runs first: a client over its limit costs nothing more.
     app.add_middleware(RateLimitingMiddleware, requests_per_minute=settings.rate_limit_requests)
 
     return app
@@ -95,31 +98,23 @@ def create_fraud_detection_application() -> FastAPI:
 app = create_fraud_detection_application()
 
 
-def _json_safe(value):
-    """
-    Coerce values that json.dumps cannot represent into strings.
-
-    FastAPI's 422 body echoes the rejected input back. When that input is NaN
-    or infinity - exactly what the finite-number validators exist to reject -
-    rendering the error response itself raises, turning a clean 422 into a 500
-    and hiding the validation message from the client.
-    """
-    if isinstance(value, float) and not math.isfinite(value):
-        return str(value)
-    if isinstance(value, dict):
-        return {key: _json_safe(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_safe(item) for item in value]
-    return value
-
-
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    """Return validation failures as a JSON-encodable 422."""
-    return JSONResponse(
+    """
+    Return validation failures as a 422 that always renders.
+
+    The rejected input is left out. It is card data, so it should not be
+    repeated, and NaN or a broken surrogate in it cannot be encoded, which
+    turned a clean 422 into a 500. json.dumps escapes whatever a field name
+    can still carry.
+    """
+    errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+
+    return Response(
         # Renamed in Starlette 1.3; the old alias is deprecated.
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-        content={"detail": _json_safe(exc.errors())},
+        content=json.dumps({"detail": errors}),
+        media_type="application/json",
     )
 
 

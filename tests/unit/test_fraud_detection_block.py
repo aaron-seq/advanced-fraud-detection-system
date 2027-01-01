@@ -243,6 +243,29 @@ class TestFraudDetectionBlock:
         assert result.decision == Decision.REVIEW
         assert result.request_id == "req_fail_ml"
 
+    def test_a_raising_payment_check_goes_to_review(self):
+        deps = create_mock_dependencies()
+        deps["payment_validator"].validate.side_effect = RuntimeError("validator down")
+
+        result = FraudDetectionBlock(**deps).detect_fraud(
+            Transaction(id="t", user_id="u", amount=10.0)
+        )
+
+        assert result.decision == Decision.REVIEW
+
+    def test_a_payment_check_that_reports_an_error_goes_to_review(self):
+        """The validator catches its own failures and returns them as an error."""
+        deps = create_mock_dependencies()
+        deps["payment_validator"].validate.return_value = PaymentValidationResult.denied(
+            reason="Payment validation failed"
+        )
+
+        result = FraudDetectionBlock(**deps).detect_fraud(
+            Transaction(id="t", user_id="u", amount=10.0)
+        )
+
+        assert result.decision == Decision.REVIEW
+
     @pytest.mark.parametrize("dependency", ["ml_model_service", "user_profile_repository"])
     def test_internal_error_text_stays_out_of_the_result(self, dependency):
         """The result is returned to the caller; the detail belongs in the log."""

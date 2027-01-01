@@ -123,6 +123,5 @@ jobs:
       # while the step above stayed green.
       - name: Check the wheel contains the code
         run: |
-          for file in app/main.py src/block/fraud_detection_block.py; do
-            unzip -l dist/*.whl "$file"
-          done
+          diff <(git ls-files app src | grep '[.]py$' | sort) \
+               <(unzip -Z1 dist/*.whl | grep '[.]py$' | sort)

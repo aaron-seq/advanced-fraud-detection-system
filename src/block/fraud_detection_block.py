@@ -16,6 +16,7 @@ from typing import Any, Protocol
 from ..utils.error_handling import (
     DeviceFingerprintError,
     MLModelError,
+    PaymentValidationError,
     handle_error,
 )
 from ..utils.logging_utils import get_logger
@@ -193,9 +194,11 @@ class FraudDetectionBlock:
                 )
 
                 # Step 3: Validate payment source
-                payment_validation = self._validate_payment_source(
-                    transaction, device_fp, user_profile, request_id
+                payment_validation = self.payment_validator.validate(
+                    transaction, device_fp, user_profile
                 )
+                if payment_validation.error:
+                    raise PaymentValidationError(payment_validation.error)
 
                 # Step 4: Get ML predictions
                 ml_predictions = self._get_ml_predictions(transaction.features, request_id)
@@ -265,8 +268,9 @@ class FraudDetectionBlock:
             return self._fallback_fraud_check(transaction, request_id, str(e))
 
         except Exception as e:
-            # Anything else, a failed model included, goes to a person. The
-            # transaction has not been scored, so it must not be approved.
+            # Anything else, a failed model or payment check included, goes to a
+            # person. The transaction has not been scored, so it must not be
+            # approved.
             handle_error(
                 e,
                 context={"transaction_id": transaction.id, "request_id": request_id},
@@ -300,23 +304,6 @@ class FraudDetectionBlock:
             raise DeviceFingerprintError(
                 "Failed to generate device fingerprint", context={"request_id": request_id}
             ) from e
-
-    def _validate_payment_source(
-        self,
-        transaction: Transaction,
-        device_fp: DeviceFingerprint,
-        user_profile: UserProfile,
-        request_id: str | None,
-    ) -> PaymentValidationResult:
-        """Validate payment source with error handling."""
-        try:
-            return self.payment_validator.validate(transaction, device_fp, user_profile)
-        except Exception as e:
-            logger.warning(
-                "Payment validation failed", extra={"error": str(e), "request_id": request_id}
-            )
-            # Return high-risk result on validation failure
-            return PaymentValidationResult.denied(reason="Payment validation failed")
 
     def _get_ml_predictions(
         self, features: dict[str, float], request_id: str | None
@@ -522,12 +509,6 @@ class FraudDetectionBlock:
                         "description": f"Device risk score: {fp.risk_score:.2f}",
                     }
                 )
-
-        # Add payment validation factors
-        if factors.payment_validation:
-            pv = factors.payment_validation
-            if pv.error:
-                explanation["risk_indicators"].append(f"Payment validation issue: {pv.error}")
 
         # Add behavioral factors
         if factors.behavioral_score > 0.5:

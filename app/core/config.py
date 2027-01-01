@@ -43,6 +43,8 @@ class ApplicationSettings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        # A startup error prints the rejected values, secrets included.
+        hide_input_in_errors=True,
         # model_path refers to ML models, not Pydantic models, so the "model_"
         # prefix guard does not apply here.
         protected_namespaces=(),

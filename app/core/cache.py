@@ -33,6 +33,10 @@ def get_redis_client() -> redis.Redis:
             encoding="utf-8",
             decode_responses=True,
             socket_keepalive=True,
+            # Without these, a Redis that accepts connections and never answers
+            # hangs the health check.
+            socket_connect_timeout=2,
+            socket_timeout=2,
             health_check_interval=30,
         )
         # Not the URL: it can carry the password.

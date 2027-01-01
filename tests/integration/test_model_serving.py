@@ -7,6 +7,8 @@ confident probability rather than an error. Nothing downstream can tell the
 difference.
 """
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -16,6 +18,7 @@ from app.services.fraud_detection_service import (
     HeuristicMLModel,
     JoblibEnsembleModel,
 )
+from src.block.models import Transaction
 from src.training.dataset import FEATURE_COLUMNS, generate_calibrated
 from src.training.pipeline import TrainingConfig, save_artifacts, train
 
@@ -137,19 +140,47 @@ class TestDiscrimination:
             > typical["logistic_regression"].fraud_probability
         )
 
-    @pytest.mark.parametrize("features", [{}, {"V1": 1.0}])
-    def test_missing_features_are_no_evidence_not_a_typical_row(self, artefacts, features):
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("dropped", ["V28", "Amount", None], ids=["one", "amount", "all"])
+    async def test_incomplete_features_go_to_review(self, artefacts, dropped):
         """
-        Absent features used to be filled with 0.0, the average of every
-        component, so a request that sent none scored as an ordinary purchase.
+        Gaps used to be filled with 0.0, the average of every component, so
+        leaving features out made a transaction look more ordinary.
         """
-        service = FraudDetectionService._load_model_service(str(artefacts))
+        features = {n: 4.0 for n in FEATURE_COLUMNS if dropped is not None and n != dropped}
+        service = FraudDetectionService()
+        await service.initialize(str(artefacts))
 
-        prediction = service.predict(features)["logistic_regression"]
+        result = await service.analyze_transaction(
+            Transaction(id="t", user_id="u", amount=100.0, features=features)
+        )
 
-        assert prediction.fraud_probability == 0.5
-        assert prediction.confidence == 0.0
-        assert prediction.features_used == []
+        assert result["decision"] == "review"
+
+
+class TestDamagedSidecars:
+    """A bad file beside the models must not stop the service from starting."""
+
+    @pytest.fixture
+    def copied(self, artefacts, tmp_path):
+        import shutil
+
+        return Path(shutil.copytree(artefacts, tmp_path / "models"))
+
+    @pytest.mark.parametrize("content", [b"[]", b"\xff\xfe\xfa", b"{"])
+    def test_an_unreadable_report_leaves_the_version_unknown(self, copied, content):
+        (copied / "metrics.json").write_bytes(content)
+
+        assert FraudDetectionService._load_model_service(str(copied))._version == "unknown"
+
+    def test_feature_names_saved_as_an_array_load(self, copied):
+        import joblib
+
+        joblib.dump(np.array(FEATURE_COLUMNS), copied / "feature_names.joblib")
+
+        assert isinstance(
+            FraudDetectionService._load_model_service(str(copied)), JoblibEnsembleModel
+        )
 
 
 class TestHeuristicIsDistinguishable:

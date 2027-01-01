@@ -127,6 +127,15 @@ class TestEnvironmentLoading:
 
         assert parsed.allowed_hosts == ["localhost", "127.0.0.1"]
 
+    def test_a_rejected_setting_does_not_print_secrets(self, monkeypatch):
+        """Startup errors end up in logs, and the input can hold a password."""
+        monkeypatch.setenv("SECRET_KEY", "short-secret")
+
+        with pytest.raises(ValidationError) as error:
+            settings()
+
+        assert "short-secret" not in str(error.value)
+
     def test_every_documented_variable_is_a_real_setting(self):
         """A variable nothing reads looks configurable and is not."""
         documented = {

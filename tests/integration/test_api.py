@@ -12,6 +12,8 @@ from fastapi.testclient import TestClient
 
 from app.core.security import create_access_token
 from app.main import app
+from app.models.transaction_models import PCA_FEATURE_NAMES
+from app.utils.body_limit import MAX_BODY_BYTES
 
 # TrustedHostMiddleware rejects TestClient's default "testserver" host, which
 # is the intended behaviour, so requests are made against an allowed host.
@@ -186,6 +188,58 @@ class TestInputValidation:
         )
 
         assert response.status_code == 422
+
+    @pytest.mark.parametrize("field", ["transaction_id", "features"])
+    def test_text_that_is_not_valid_unicode_gives_a_422(self, client, auth_headers, field):
+        value = '{"\\ud800":"x"}' if field == "features" else '"\\ud800"'
+        response = client.post(
+            "/api/v1/detect-fraud",
+            content=f'{{"amount":1.0,"transaction_type":"purchase","{field}":{value}}}',
+            headers={**auth_headers, "Content-Type": "application/json"},
+        )
+
+        assert response.status_code == 422
+
+    def test_a_rejection_does_not_repeat_the_submitted_values(self, client, auth_headers):
+        response = client.post(
+            "/api/v1/detect-fraud",
+            json={**VALID_TRANSACTION, "card_type": "4111" * 20},
+            headers=auth_headers,
+        )
+
+        assert response.status_code == 422
+        assert "4111" not in response.text
+
+
+class TestBodySize:
+    """The body is read before the token is checked, so its size is capped first."""
+
+    def test_an_oversized_body_is_refused_without_a_token(self, client):
+        response = client.post("/api/v1/detect-fraud", content=b"x" * (MAX_BODY_BYTES + 1))
+
+        assert response.status_code == 413
+
+    def test_a_body_without_a_declared_length_is_counted(self, client):
+        chunks = (b"x" * 1_000_000 for _ in range(MAX_BODY_BYTES // 1_000_000 + 1))
+
+        response = client.post("/api/v1/detect-fraud", content=chunks)
+
+        assert response.status_code == 413
+
+    def test_the_largest_valid_batch_fits(self, client, auth_headers):
+        features = dict.fromkeys((*PCA_FEATURE_NAMES, "Amount"), -1.2345678901234567)
+        batch = [
+            {**VALID_TRANSACTION, "transaction_id": f"big_{i}", "features": features}
+            for i in range(1000)
+        ]
+
+        response = client.post(
+            "/api/v1/detect-fraud/batch",
+            json={"batch_id": "big", "transactions": batch},
+            headers=auth_headers,
+        )
+
+        assert response.status_code == 200
 
 
 class TestAnalytics:
