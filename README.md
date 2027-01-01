@@ -135,7 +135,7 @@ flowchart LR
 | Signal | What it looks at today | Code |
 |---|---|---|
 | Device | Request headers: signs of automation tools and proxies | `src/fraud_detection/device_fingerprinting/` |
-| Payment | Amount and device risk. Its history checks have nothing to compare yet | `src/fraud_detection/payment_validation/` |
+| Payment | Amount, device risk and whether a location was sent. Its history checks have nothing to compare yet | `src/fraud_detection/payment_validation/` |
 | Model | Trained models in `MODEL_PATH`, or else a rule based on the size of `V1` to `V28` | `app/services/fraud_detection_service.py` |
 | Behaviour | A fixed medium value, because no user history is stored yet | `src/block/fraud_detection_block.py` |
 
@@ -150,7 +150,8 @@ always agrees with itself. That is how the example above reaches 31.
 | 90 and above | `deny` |
 
 A failure is never turned into an approval. If the device check fails, the
-decision is `additional_auth_required`. If anything else fails, it is `review`.
+decision is `additional_auth_required`. If anything else fails while scoring, it
+is `review`.
 
 `src/` holds the detection logic and never imports from `app/`, so you can test
 it without a web server. [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md)
@@ -185,7 +186,8 @@ python scripts/train_model.py --output models/
 
 Restart the API and `/api/v1/health` shows `"trained": true`. A trained model
 needs all of `V1` to `V28` and `Amount` in `features`. If any is missing, as in
-the quick start's example, the decision is `review`.
+the quick start's example, the decision is `review`. So is a value far outside
+anything the model was trained on.
 
 The dataset is [Credit Card Fraud Detection](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud)
 from the Machine Learning Group at ULB: 284,807 card transactions from two days
@@ -272,7 +274,7 @@ Settings come from environment variables or `.env`.
 - **No accuracy on real payments is known.** No run on the real dataset is
   recorded in this repository.
 - **No user history is stored.** Every user looks new, so the behaviour signal
-  and the checks against past devices, places and amounts add the same value to
+  and the checks against past devices, places and amounts add almost the same to
   every score.
 - **`transaction_type` and `currency` don't affect the score.** 5,000 counts as
   a medium amount in any currency.

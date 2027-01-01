@@ -66,8 +66,8 @@ one-time code to a manual review. The API doesn't return that yet.
 | What fails | What happens |
 |---|---|
 | A model, the payment checks, or anything unexpected | `review`, with the cause in the server log |
-| A feature the trained model needs is missing | `review` |
-| The device fingerprint | `additional_auth_required` |
+| A feature the trained model needs is missing, or far outside the training range | `review` |
+| Any part of the device check | `additional_auth_required` |
 | Model files missing, broken or incomplete at startup | The built-in rule is used, and health says `"trained": false` |
 | Redis or the database | Scoring continues, and health says `degraded` |
 

@@ -11,6 +11,8 @@ releases yet; the code calls itself 2.9.0.
 - When a model or a payment check fails, the decision is `review`.
 - When a feature that a trained model needs is missing, the decision is
   `review`. The gap used to count as zero.
+- When a device lookup fails, the decision is `additional_auth_required`. The
+  device used to look clean instead.
 - Request bodies over 5 MB get a 413.
 - Validation errors no longer repeat the values you sent.
 - `train_model.py --data` stops if the file doesn't exist, instead of training
