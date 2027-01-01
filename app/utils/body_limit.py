@@ -6,7 +6,7 @@ who can reach the port can make the service hold and parse an arbitrarily large
 document.
 """
 
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 # A batch of 1000 transactions with every feature set is about 1 MB.
@@ -36,6 +36,9 @@ class BodySizeLimitMiddleware:
         while more:
             message = await receive()
             if message["type"] == "http.disconnect":
+                # Nobody reads this, but the middleware outside expects a
+                # response and logs a traceback when there is none.
+                await Response(status_code=400)(scope, receive, send)
                 return
             body += message.get("body", b"")
             more = message.get("more_body", False)

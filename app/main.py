@@ -5,6 +5,7 @@ Thin HTTP layer. All detection logic lives in src/block; this module only
 translates HTTP to domain objects and back.
 """
 
+import asyncio
 import json
 import logging
 import uuid
@@ -45,6 +46,8 @@ logging.basicConfig(
     ),
 )
 logger = logging.getLogger(__name__)
+
+HEALTH_CHECK_SECONDS = 2.0
 
 
 @asynccontextmanager
@@ -154,8 +157,9 @@ async def detailed_health_check():
     components = {}
 
     try:
-        async with app.state.engine.connect() as connection:
-            await connection.execute(text("SELECT 1"))
+        async with asyncio.timeout(HEALTH_CHECK_SECONDS):
+            async with app.state.engine.connect() as connection:
+                await connection.execute(text("SELECT 1"))
         components["database"] = "healthy"
     except Exception as exc:
         logger.warning("Database health check failed: %s", exc)

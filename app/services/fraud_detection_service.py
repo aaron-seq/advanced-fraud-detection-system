@@ -35,6 +35,11 @@ logger = logging.getLogger(__name__)
 
 HEURISTIC_MODEL_NAME = "heuristic-baseline"
 
+# Furthest a scaled feature may sit from the training mean, in standard
+# deviations. The largest purchase in the ULB dataset is about 100 away. Beyond
+# that a model still returns a probability, but it means nothing.
+MAX_SCALED_MAGNITUDE = 1000.0
+
 
 class FingerprintEngineAdapter:
     """Adapts VisitorFingerprintEngine to the DeviceFingerprintService protocol."""
@@ -145,6 +150,9 @@ class JoblibEnsembleModel:
 
         if self._scaler is not None:
             row = self._scaler.transform(row)
+
+        if not np.all(np.abs(row) <= MAX_SCALED_MAGNITUDE):
+            raise ValueError("a model feature is implausibly far from the training data")
 
         predictions = {}
         for name, model in self._models.items():

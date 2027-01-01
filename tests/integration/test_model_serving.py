@@ -157,6 +157,27 @@ class TestDiscrimination:
 
         assert result["decision"] == "review"
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("value", [1e6, -1e6, 1e38, -1e308])
+    @pytest.mark.parametrize("name", ["V1", "V14", "Amount"])
+    async def test_implausible_features_go_to_review(self, artefacts, name, value):
+        """A model's output means nothing this far from anything it was trained on."""
+        features = {**dict.fromkeys(FEATURE_COLUMNS, 0.1), name: value}
+        service = FraudDetectionService()
+        await service.initialize(str(artefacts))
+
+        result = await service.analyze_transaction(
+            Transaction(id="t", user_id="u", amount=100.0, features=features)
+        )
+
+        assert result["decision"] == "review"
+
+    def test_the_largest_amount_in_the_real_dataset_is_plausible(self, artefacts):
+        """25,691.16 is a real purchase, so the check must leave it alone."""
+        service = FraudDetectionService._load_model_service(str(artefacts))
+
+        assert service.predict({**dict.fromkeys(FEATURE_COLUMNS, 0.1), "Amount": 25_691.16})
+
 
 class TestDamagedSidecars:
     """A bad file beside the models must not stop the service from starting."""

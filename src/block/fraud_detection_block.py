@@ -310,7 +310,13 @@ class FraudDetectionBlock:
     ) -> dict[str, MLPrediction]:
         """Get ML predictions with error handling."""
         try:
-            return self.ml_models.predict(features)
+            predictions = self.ml_models.predict(features)
+            for prediction in predictions.values():
+                # Written so that NaN fails it: NaN is false in any comparison,
+                # which would otherwise carry it past every threshold.
+                if not 0.0 <= prediction.fraud_probability <= 1.0:
+                    raise ValueError(f"{prediction.model_name} returned no valid probability")
+            return predictions
         except Exception as e:
             raise MLModelError(
                 "Failed to get ML predictions", context={"request_id": request_id}

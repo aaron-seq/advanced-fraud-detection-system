@@ -65,6 +65,29 @@ class TestHealth:
         assert "trained" in body["models"]
         assert isinstance(body["models"]["trained"], bool)
 
+    def test_health_answers_when_the_database_does_not(self, client, monkeypatch):
+        import asyncio
+
+        from app import main
+
+        class SilentConnection:
+            async def __aenter__(self):
+                await asyncio.sleep(60)
+
+            async def __aexit__(self, *args):
+                return None
+
+        class SilentEngine:
+            def connect(self):
+                return SilentConnection()
+
+        monkeypatch.setattr(app.state, "engine", SilentEngine())
+        monkeypatch.setattr(main, "HEALTH_CHECK_SECONDS", 0.05, raising=False)
+
+        body = client.get("/api/v1/health").json()
+
+        assert body["components"]["database"] == "unhealthy"
+
 
 class TestAuthentication:
     def test_detection_requires_a_token(self, client):

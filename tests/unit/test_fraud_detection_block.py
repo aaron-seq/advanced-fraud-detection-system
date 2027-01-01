@@ -243,6 +243,20 @@ class TestFraudDetectionBlock:
         assert result.decision == Decision.REVIEW
         assert result.request_id == "req_fail_ml"
 
+    @pytest.mark.parametrize("probability", [float("nan"), float("inf"), -0.1, 1.1])
+    def test_an_impossible_probability_goes_to_review(self, probability):
+        """NaN compares false against every threshold, so it would be approved."""
+        deps = create_mock_dependencies()
+        deps["ml_model_service"].predict.return_value = {
+            "m": MLPrediction("m", "1", fraud_probability=probability, confidence=0.9)
+        }
+
+        result = FraudDetectionBlock(**deps).detect_fraud(
+            Transaction(id="t", user_id="u", amount=10.0)
+        )
+
+        assert result.decision == Decision.REVIEW
+
     def test_a_raising_payment_check_goes_to_review(self):
         deps = create_mock_dependencies()
         deps["payment_validator"].validate.side_effect = RuntimeError("validator down")
