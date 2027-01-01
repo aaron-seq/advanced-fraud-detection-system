@@ -52,19 +52,11 @@ setup(
     python_requires=">=3.11",
     install_requires=read_requirements("requirements.txt"),
     extras_require={
-        # Gradient boosting, for producing trained artefacts to serve from
-        # MODEL_PATH. Not needed to run the API.
+        # Adds gradient boosting to scripts/train_model.py. Install it where
+        # the API runs too if you serve that model.
         "ml": [
-            "scikit-learn>=1.5",
             "xgboost>=2.0",
-            "lightgbm>=4.3",
-            "imbalanced-learn>=0.12",
-            "optuna>=3.6",
         ],
-        # Model explainability.
-        "xai": ["shap>=0.46"],
-        # Kafka streaming pipeline.
-        "streaming": ["kafka-python>=2.0.2"],
         # Streamlit monitoring dashboard.
         # streamlit >= 1.37 caps numpy<3 rather than <2, so it co-exists
         # with the numpy 2.x needed for Python 3.13.

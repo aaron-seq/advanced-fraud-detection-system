@@ -1,14 +1,11 @@
 """
 Payment Source Validator
 
-RBI April 2026 compliant payment source validation.
-
 Implements:
 - Device binding verification
 - Location-based risk assessment
 - Multi-factor authentication requirements
 - Cross-border transaction rules
-- BioDiNo (Biometric + DigiLocker) for high-risk verification
 """
 
 from dataclasses import dataclass
@@ -81,11 +78,8 @@ class PaymentSourceValidator:
     """
     Validates payment source for fraud risk.
 
-    RBI April 2026 Compliance:
-    - Multi-factor authentication beyond SMS OTP
-    - Biometric verification for high-value transactions
-    - DigiLocker integration for identity verification
-    - Cross-border transaction controls
+    It says which check a transaction needs. It performs none of them, and it
+    has not been assessed against any payment regulation.
 
     Risk Matrix:
     | Device Known | Location Familiar | Amount | Auth Required |

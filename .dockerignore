@@ -26,10 +26,7 @@ fraud_env/
 
 tests/
 docs/
-notebooks/
-*.ipynb
-*.png
-*.jpg
+research/
 *.csv
 
 .vscode/

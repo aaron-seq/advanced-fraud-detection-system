@@ -1,0 +1,32 @@
+name: Bug report
+description: Something doesn't work as the docs say
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: For a security problem, please use the private form in SECURITY.md instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Exact commands or the request you sent. Leave out tokens, keys and real card data.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log output
+      render: text
+  - type: input
+    id: environment
+    attributes:
+      label: Commit, Python version and operating system
+      placeholder: 57040e3, Python 3.13, Ubuntu 24.04
+    validations:
+      required: true

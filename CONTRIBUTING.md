@@ -1,182 +1,61 @@
-# Contributing to Advanced Fraud Detection System
+# Contributing
 
-Thank you for your interest in contributing! This guide helps you get started.
+Bug reports, questions, documentation fixes and code are all welcome.
 
-## Development Setup
+## Set up
 
-### Prerequisites
-
-- Python 3.9+
-- Docker & Docker Compose
-- Git
-
-### Quick Start
+You need Python 3.11, 3.12 or 3.13. Docker is not needed.
 
 ```bash
-# Clone the repository
-git clone https://github.com/your-org/advanced-fraud-detection-system.git
+git clone https://github.com/aaron-seq/advanced-fraud-detection-system.git
 cd advanced-fraud-detection-system
 
-# Create virtual environment
-python -m venv venv
-venv\Scripts\activate  # Windows
-source venv/bin/activate  # Linux/Mac
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
 
-# Install dependencies
-pip install -r requirements.txt
-
-# Install dev dependencies
-pip install pytest pytest-cov black isort mypy
-
-# Run tests
-pytest tests/ -v
-
-# Start development server
-uvicorn app.main:app --reload
+pytest
 ```
 
-## Code Standards
+`requirements-dev.txt` includes `requirements.txt`. The tests need no database,
+Redis, dataset or network.
 
-### Style Guide
+## Before you open a pull request
 
-- **Formatter**: Black (line length 88)
-- **Import Sorting**: isort
-- **Type Hints**: Required for all functions
-- **Docstrings**: Google style
-
-```python
-def detect_fraud(
-    transaction: Transaction,
-    request_id: str = ""
-) -> FraudDetectionResult:
-    """
-    Detect fraud in a transaction.
-
-    Args:
-        transaction: Transaction to analyze
-        request_id: Correlation ID for tracing
-
-    Returns:
-        FraudDetectionResult with decision and risk score
-
-    Raises:
-        FraudDetectionError: If detection fails
-    """
-```
-
-### Architecture Rules
-
-1. **Block Layer**: No I/O operations (database, HTTP, file system)
-2. **Service Layer**: All I/O through dependency injection
-3. **Utils Layer**: No business logic
-4. **Error Handling**: Always use custom exceptions from `src/utils/error_handling.py`
-
-### Testing Requirements
-
-- Minimum 90% code coverage
-- All new features require unit tests
-- Integration tests for cross-component flows
+These are the checks CI runs:
 
 ```bash
-# Run tests with coverage
-pytest tests/ --cov=src --cov-report=html
-
-# Run specific test file
-pytest tests/unit/test_device_fingerprint.py -v
+ruff check app/ src/ tests/ dashboard/ scripts/
+ruff format app/ src/ tests/ dashboard/ scripts/
+pytest
 ```
 
-## Branching Strategy
+`pytest tests/performance` is separate, because its timings depend on your
+machine.
 
-```
-main (production)
-├── develop (integration)
-│   ├── feature/device-fingerprinting
-│   ├── feature/payment-validation
-│   └── bugfix/false-positive-rate
-└── hotfix/critical-fix
-```
+## How we work
 
-### Branch Naming
+- Branch from `main` and open the pull request against `main`.
+- For a larger change, open an issue first, so nobody does the work twice.
+- For a bug, add a test that fails without your fix.
+- Keep `src/` free of imports from `app/`. Detection code takes what it needs
+  as arguments and does no network or database work.
+- When scoring can't finish, the answer must be a check by a person, never an
+  approval.
+- Don't add a speed, accuracy or compliance claim without a way for others to
+  reproduce it. Results on generated data must say so.
+- Say in the pull request what you ran and what you didn't.
 
-- `feature/short-description` - New features
-- `bugfix/issue-number` - Bug fixes
-- `hotfix/critical-description` - Production hotfixes
-- `refactor/component-name` - Code improvements
+## Good places to start
 
-## Pull Request Process
+The [roadmap](README.md#roadmap) and
+[known limits](README.md#known-limits) list what's missing. Issues labelled
+[good first issue](https://github.com/aaron-seq/advanced-fraud-detection-system/labels/good%20first%20issue)
+are small enough for a first pull request.
 
-1. Create a feature branch from `develop`
-2. Make changes with tests
-3. Ensure all tests pass: `pytest tests/ -v`
-4. Run linting: `black . && isort .`
-5. Create PR with description following template
-6. Request review from 2+ team members
-7. Address feedback
-8. Merge after approval
+## Conduct and security
 
-### PR Template
+This project follows a [code of conduct](CODE_OF_CONDUCT.md). Report security
+problems privately, as [SECURITY.md](SECURITY.md) describes.
 
-```markdown
-## Description
-
-Brief description of changes
-
-## Type of Change
-
-- [ ] Bug fix
-- [ ] New feature
-- [ ] Breaking change
-- [ ] Documentation update
-
-## Testing
-
-- [ ] Unit tests pass
-- [ ] Integration tests pass
-- [ ] Coverage maintained at 90%+
-
-## Checklist
-
-- [ ] Code follows style guide
-- [ ] Type hints added
-- [ ] Docstrings updated
-- [ ] CHANGELOG updated
-```
-
-## Commit Messages
-
-Follow Conventional Commits:
-
-```
-<type>(<scope>): <description>
-
-[optional body]
-
-[optional footer]
-```
-
-Types:
-
-- `feat`: New feature
-- `fix`: Bug fix
-- `docs`: Documentation
-- `refactor`: Code refactoring
-- `test`: Adding tests
-- `chore`: Maintenance
-
-Examples:
-
-```
-feat(fingerprint): add behavioral attribute collection
-fix(payment): correct cross-border detection logic
-docs(architecture): update deployment diagram
-```
-
-## Getting Help
-
-- **Issues**: Create GitHub issue for bugs/features
-- **Discussions**: Use GitHub Discussions for questions
-- **Slack**: #fraud-detection-dev channel
-
-## License
-
-By contributing, you agree that your contributions will be licensed under the MIT License.
+Your contributions are licensed under the [MIT License](LICENSE).

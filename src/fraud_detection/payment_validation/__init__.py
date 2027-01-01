@@ -1,10 +1,10 @@
 """
 Payment Validation Package
 
-Implements RBI April 2026 compliant payment source validation including:
-- Device binding verification
-- Location-based risk assessment
-- Multi-factor authentication requirements
+Scores a payment's source and names the extra check it needs:
+- Device binding
+- Location
+- Amount, velocity and cross-border rules
 """
 
 from .source_validator import PaymentSourceValidator

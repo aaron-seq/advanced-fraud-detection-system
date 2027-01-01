@@ -1,246 +1,90 @@
-# Advanced Fraud Detection System - Architecture
+# Architecture
 
-## Overview
+How a request becomes a decision, and where to change each step. What isn't
+built yet is listed under [Known limits](../../README.md#known-limits) in the
+README.
 
-The Advanced Fraud Detection System is a real-time fraud detection service combining device fingerprinting, payment source validation, behavioural analytics and an optional ML ensemble behind a FastAPI HTTP API.
-
-## Architecture Diagram
-
-````mermaid
-flowchart TB
-    subgraph Client["Client Layer"]
-        WebApp[Web Application]
-        MobileApp[Mobile App]
-        API[API Clients]
-    end
-
-    subgraph Gateway["API Gateway"]
-        FastAPI[FastAPI Application]
-        RateLimiter[Rate Limiter]
-        CORS[CORS Middleware]
-    end
-
-    subgraph Block["Business Logic Layer"]
-        FDB[Fraud Detection Block]
-        Models[Domain Models]
-    end
-
-    subgraph FraudDetection["Fraud Detection Services"]
-        DFE[Device Fingerprint Engine]
-        PSV[Payment Source Validator]
-        SPA[Spending Pattern Analyzer]
-    end
-
-    subgraph ML["ML Layer"]
-        Ensemble[Ensemble Predictor]
-        XGBoost[XGBoost]
-        LightGBM[LightGBM]
-        CatBoost[CatBoost]
-    end
-
-    subgraph Telemetry["Observability"]
-        Prometheus[Prometheus Metrics]
-        Logging[Structured Logging]
-        Analytics[Business Analytics]
-    end
-
-    subgraph Storage["Data Layer"]
-        PostgreSQL[(PostgreSQL)]
-        Redis[(Redis Cache)]
-        Kafka[Kafka Streams]
-    end
-
-    Client --> Gateway
-    Gateway --> Block
-    Block --> FraudDetection
-    Block --> ML
-    FraudDetection --> Storage
-    ML --> Storage
-    Gateway --> Telemetry
-    Block --> Telemetry
-</diagram>
-
-## Component Responsibilities
-
-### API Layer (`app/`)
-
-| Component | Responsibility |
-|-----------|----------------|
-| `main.py` | FastAPI application setup, routing, middleware |
-| `api/` | REST endpoint handlers |
-| `models/` | Pydantic request/response schemas |
-| `core/config.py` | Configuration management |
-
-### Business Logic Layer (`src/block/`)
-
-| Component | Responsibility |
-|-----------|----------------|
-| `fraud_detection_block.py` | Core fraud detection orchestration |
-| `models.py` | Domain models (Transaction, DeviceFingerprint, etc.) |
-
-**Design Principle**: Pure business logic with dependency injection. No UI or data access.
-
-### Fraud Detection Services (`src/fraud_detection/`)
-
-| Component | Responsibility |
-|-----------|----------------|
-| `device_fingerprinting/` | 2000+ attribute device fingerprinting |
-| `payment_validation/` | RBI April 2026 compliant validation |
-| `behavioral/` | Spending pattern anomaly detection |
-
-### Utils Layer (`src/utils/`)
-
-| Component | Responsibility |
-|-----------|----------------|
-| `error_handling.py` | Centralized error handling and exceptions |
-| `logging_utils.py` | Structured logging with correlation IDs |
-| `data_utils.py` | Generic data manipulation utilities |
-
-### Telemetry Layer (`src/telemetry/`, `src/analytics/`)
-
-| Component | Responsibility |
-|-----------|----------------|
-| `metrics.py` | Prometheus metrics for system health |
-| `business_metrics.py` | Business KPIs and fraud prevention stats |
-
-## Data Flow
+## One request
 
 ```mermaid
 sequenceDiagram
-    participant Client
-    participant API
-    participant Block
-    participant FP as DeviceFingerprint
-    participant PV as PaymentValidator
-    participant ML as MLModels
-    participant DB as Database
+    participant C as Client
+    participant A as app/main.py
+    participant S as FraudDetectionService
+    participant B as FraudDetectionBlock
 
-    Client->>API: POST /fraud/check
-    API->>Block: detect_fraud(transaction)
-
-    par Parallel Processing
-        Block->>FP: generate_fingerprint()
-        FP-->>Block: DeviceFingerprint
-    and
-        Block->>ML: predict(features)
-        ML-->>Block: MLPredictions
-    end
-
-    Block->>PV: validate(transaction, fingerprint)
-    PV-->>Block: PaymentValidationResult
-
-    Block->>Block: calculate_risk_score()
-    Block->>Block: apply_fraud_rules()
-
-    Block-->>API: FraudDetectionResult
-    API-->>Client: Response (< 1ms)
-
-    API->>DB: log_transaction (async)
-````
-
-## Design Patterns
-
-### 1. Block Pattern (Separation of Concerns)
-
-```
-┌─────────────────────────────────────────┐
-│ UI Layer (API)                          │
-│ - HTTP handling                         │
-│ - Request/Response serialization        │
-├─────────────────────────────────────────┤
-│ Block Layer (Business Logic)            │
-│ - Pure business logic                   │
-│ - Dependency injection                  │
-│ - No external dependencies              │
-├─────────────────────────────────────────┤
-│ Helper Layer (Services)                 │
-│ - External integrations                 │
-│ - Database access                       │
-│ - Third-party APIs                      │
-├─────────────────────────────────────────┤
-│ Utils Layer (Shared Utilities)          │
-│ - Error handling                        │
-│ - Logging                               │
-│ - Data manipulation                     │
-└─────────────────────────────────────────┘
+    C->>A: POST /api/v1/detect-fraud
+    A->>A: Host, CORS, rate limit, token, input checks
+    A->>S: Transaction, with headers from the live request
+    S->>B: detect_fraud() in a worker thread
+    B->>B: User profile (always new today)
+    B->>B: Device fingerprint and risk
+    B->>B: Payment checks
+    B->>B: Model probabilities
+    B->>B: Behaviour score
+    B->>B: Weighted score, then decision
+    B-->>S: FraudDetectionResult
+    S->>S: Record it for analytics
+    S-->>A: Result as a dict
+    A-->>C: TransactionResponse
 ```
 
-### 2. Protocol-Based Dependency Injection
+The steps in the block run one after another. Batch requests use the thread
+pool, one transaction per task.
 
-```python
-class DeviceFingerprintService(Protocol):
-    def generate(self, context: Dict) -> DeviceFingerprint: ...
+## Layers
 
-class FraudDetectionBlock:
-    def __init__(self, device_fingerprint_service: DeviceFingerprintService):
-        self.device_fingerprint = device_fingerprint_service
-```
+| Layer | Where | Rule |
+|---|---|---|
+| Web | `app/main.py`, `app/core/`, `app/utils/`, `app/models/` | Translates HTTP. No detection logic |
+| Adapters | `app/services/fraud_detection_service.py` | Loads models and connects `src/` to the app |
+| Detection | `src/block/`, `src/fraud_detection/` | No imports from `app/`, no network, no database |
+| Training | `src/training/`, `scripts/train_model.py` | Writes the files that the adapter loads |
+| Measurement | `src/analytics/`, `src/telemetry/` | Counters in memory. The Prometheus part isn't switched on |
 
-### 3. Error Boundary Pattern
+`FraudDetectionBlock` gets everything it needs through its constructor. The
+`Protocol` classes at the top of
+[`fraud_detection_block.py`](../../src/block/fraud_detection_block.py) say what
+each part must provide, so you can swap one out, or use a fake in a test,
+without touching the block.
 
-```python
-@error_boundary(fallback_value={"risk_score": 1.0})
-def predict_fraud(features):
-    return model.predict(features)
-```
+## The score
 
-## Deployment Architecture
+`score = 100 × (0.25 device + 0.25 payment + 0.40 model + 0.10 behaviour)`
 
-```mermaid
-graph TB
-    subgraph Production["Production Environment"]
-        LB[Load Balancer]
+When several models agree closely the score goes up by 10%, and when they
+disagree widely it goes down by 10%. A single model counts as agreement. The
+result is capped at 100. Weights and thresholds are in `FraudDetectionConfig`.
 
-        subgraph K8s["Kubernetes Cluster"]
-            Pod1[Fraud Detector Pod 1]
-            Pod2[Fraud Detector Pod 2]
-            PodN[Fraud Detector Pod N]
-        end
+The payment check also works out how strong an extra check should be, from a
+one-time code to a manual review. The API doesn't return that yet.
 
-        subgraph Cache["Cache Layer"]
-            Redis1[Redis Primary]
-            Redis2[Redis Replica]
-        end
+## When something fails
 
-        subgraph DB["Database Layer"]
-            PG1[PostgreSQL Primary]
-            PG2[PostgreSQL Replica]
-        end
+| What fails | What happens |
+|---|---|
+| A model, or anything unexpected | `review`, with the cause in the server log |
+| The device fingerprint | `additional_auth_required` |
+| The payment checks | Payment risk counts as the maximum |
+| Model files missing, broken or incomplete at startup | The built-in rule is used, and health says `"trained": false` |
+| Redis or the database | Scoring continues, and health says `degraded` |
 
-        subgraph Monitoring["Monitoring"]
-            Prometheus[Prometheus]
-            Grafana[Grafana]
-            Alerts[Alert Manager]
-        end
-    end
+## From training to serving
 
-    LB --> K8s
-    K8s --> Cache
-    K8s --> DB
-    K8s --> Monitoring
-```
+`train_model.py` writes the models, `scaler.joblib`, `feature_names.joblib` and
+`metrics.json` to one folder. The API loads that folder once, at startup, and
+refuses it if the scaler or the feature names are missing. Serving applies the
+saved scaler and column order, because a mismatch gives a confident wrong
+number instead of an error.
 
-## Performance Targets
+## Where to add things
 
-These are **targets**, not measurements. No held-out evaluation runs in this
-repository, so the accuracy and false-positive columns have no measured value
-to report. Publishing an unmeasured number as "current" is how an aspiration
-gets cited as a result.
-
-| Metric                    | Target     | Measured                        |
-| ------------------------- | ---------- | ------------------------------- |
-| Fraud Check Latency (p95) | < 1ms      | see `pytest tests/performance`  |
-| Throughput                | 10,000 TPS | not measured                    |
-| Detection Accuracy        | > 99.9%    | not measured - no eval pipeline |
-| False Positive Rate       | < 1%       | not measured - no eval pipeline |
-
-Establishing these requires a training and evaluation pipeline that emits a
-report against a held-out set; see the roadmap in the README.
-
-## Security Considerations
-
-1. **No PII in Logs**: Sensitive data is masked before logging
-2. **Correlation IDs**: Full request tracing without exposing data
-3. **Input Validation**: Pydantic models validate all inputs
-4. **Rate Limiting**: Configurable rate limits per endpoint
-5. **CORS**: Strict origin whitelisting
+- **User history:** implement `UserProfileRepository` and pass it in
+  `FraudDetectionService.initialize`. Something also has to save a profile
+  after each decision, which no code does today.
+- **Location or IP reputation:** replace the placeholder methods of
+  `NetworkContextCollector` in
+  [`attribute_collector.py`](../../src/fraud_detection/device_fingerprinting/attribute_collector.py).
+- **Metrics:** call `setup_metrics()` at startup and serve
+  `generate_metrics()`. The block's metric names don't match the ones in
+  `src/telemetry/metrics.py` yet.
