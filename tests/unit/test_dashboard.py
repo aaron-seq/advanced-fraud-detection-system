@@ -150,6 +150,36 @@ class TestPageRendersAgainstTheRealApi:
         assert metrics["Amount processed"] == "75.00"
         assert not any(m.delta for m in result.metric), "the API reports no comparisons"
 
+    def test_a_decision_without_key_factors_renders(self, page, monkeypatch):
+        """
+        A review caused by a scoring failure explains itself with a summary
+        only, and an extra check is not the same as "legitimate".
+        """
+        import requests
+
+        class Reply:
+            status_code = 200
+
+            def json(self):
+                return {
+                    "is_fraud": False,
+                    "decision": "additional_auth_required",
+                    "fraud_probability": 0.5,
+                    "risk_score": 60.0,
+                    "risk_level": "medium",
+                    "processing_time_ms": 1.0,
+                    "explanation": {"summary": "Limited validation available"},
+                }
+
+        monkeypatch.setattr(requests.Session, "post", lambda *args, **kwargs: Reply())
+        result = page()
+
+        next(b for b in result.button if "Test Transaction" in b.label).click().run()
+
+        assert not result.exception
+        assert {m.label: m.value for m in result.metric}["Decision"] == "Additional Auth Required"
+        assert not any("LEGITIMATE" in str(m.value) for m in result.markdown)
+
 
 class TestFailureIsVisible:
     """A dead backend must look dead, not busy."""
@@ -161,6 +191,17 @@ class TestFailureIsVisible:
             raise requests.ConnectionError("connection refused")
 
         monkeypatch.setattr(dashboard.session, "get", refuse)
+
+        assert dashboard.fetch_analytics_data() is None
+
+    def test_analytics_returns_none_when_the_reply_is_not_json(self, dashboard, monkeypatch):
+        """A login page or proxy can answer 200 with HTML."""
+        import requests
+
+        reply = requests.Response()
+        reply.status_code = 200
+        reply._content = b"<html>"
+        monkeypatch.setattr(dashboard.session, "get", lambda *args, **kwargs: reply)
 
         assert dashboard.fetch_analytics_data() is None
 

@@ -83,7 +83,11 @@ class FraudDetectionDashboard:
             st.error(f"API returned {response.status_code}: {response.text[:200]}")
             return None
 
-        return response.json()
+        try:
+            return response.json()
+        except requests.JSONDecodeError:
+            st.error(f"{self.api_base_url} answered, but not with JSON. Is it the fraud API?")
+            return None
 
     def fetch_health(self) -> dict[str, Any] | None:
         """Fetch real component health; None if the API is unreachable."""
@@ -211,28 +215,21 @@ class FraudDetectionDashboard:
                     col1, col2 = st.columns(2)
 
                     with col1:
-                        fraud_status = (
-                            "🚨 FRAUD DETECTED" if result["is_fraud"] else "✅ LEGITIMATE"
-                        )
-                        color = "red" if result["is_fraud"] else "green"
-                        st.markdown(
-                            f"<h3 style='color: {color};'>{fraud_status}</h3>",
-                            unsafe_allow_html=True,
-                        )
-
+                        st.metric("Decision", result["decision"].replace("_", " ").title())
                         st.metric("Fraud Probability", f"{result['fraud_probability']:.3f}")
                         st.metric("Risk Score", f"{result['risk_score']:.1f}/100")
                         st.metric("Risk Level", result["risk_level"].title())
-                        st.metric("Decision", result["decision"].replace("_", " ").title())
                         st.metric("Processing Time", f"{result['processing_time_ms']:.2f}ms")
 
                     with col2:
                         st.subheader("Explanation")
                         st.write(result["explanation"]["summary"])
 
-                        if result["explanation"]["key_factors"]:
+                        # Absent when scoring fell back or failed.
+                        key_factors = result["explanation"].get("key_factors")
+                        if key_factors:
                             st.subheader("Key Factors")
-                            for factor in result["explanation"]["key_factors"]:
+                            for factor in key_factors:
                                 st.write(f"• {factor['description']}")
 
     def render_sidebar(self):
