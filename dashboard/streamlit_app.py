@@ -8,14 +8,14 @@ import time
 from typing import Any
 
 import pandas as pd
-import plotly.graph_objects as go
 import requests
 import streamlit as st
-from plotly.subplots import make_subplots
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+REFRESH_SECONDS = 30
 
 # Page configuration
 st.set_page_config(
@@ -35,35 +35,6 @@ st.markdown(
         color: #1f77b4;
         text-align: center;
         margin-bottom: 2rem;
-    }
-    .metric-card {
-        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-        padding: 1rem;
-        border-radius: 10px;
-        color: white;
-        text-align: center;
-        margin: 0.5rem 0;
-    }
-    .alert-high {
-        background-color: #ff6b6b;
-        color: white;
-        padding: 1rem;
-        border-radius: 5px;
-        margin: 1rem 0;
-    }
-    .alert-medium {
-        background-color: #feca57;
-        color: black;
-        padding: 1rem;
-        border-radius: 5px;
-        margin: 1rem 0;
-    }
-    .alert-low {
-        background-color: #48dbfb;
-        color: black;
-        padding: 1rem;
-        border-radius: 5px;
-        margin: 1rem 0;
     }
 </style>
 """,
@@ -145,161 +116,64 @@ class FraudDetectionDashboard:
         )
         st.markdown("---")
 
-    def render_kpi_metrics(self, data: dict[str, Any]):
-        """Render key performance indicators"""
-        col1, col2, col3, col4, col5 = st.columns(5)
+    def render_summary(self, data: dict[str, Any]):
+        """
+        Render the recorded decisions.
 
-        with col1:
-            st.metric(
-                label="📊 Total Transactions",
-                value=f"{data['transactions_processed']:,}",
-                delta="+2.3% vs yesterday",
-            )
+        Only figures the API reports are shown. This section used to read
+        fields the API does not return, so it raised KeyError whenever the
+        backend was up, and it carried invented ones such as "$2.4M" saved.
+        """
+        transactions = data["fraud_prevention"]["transactions"]
+        amount = data["fraud_prevention"]["financial_impact"]["total_processed"]
 
-        with col2:
-            st.metric(
-                label="🚨 Fraud Detected",
-                value=f"{data['fraud_detected']:,}",
-                delta=f"{data['fraud_rate']:.2f}%",
-                delta_color="inverse",
-            )
+        st.subheader("Decisions")
+        columns = st.columns(5)
+        columns[0].metric("Transactions", f"{transactions['total']:,}")
+        columns[1].metric("Approved", f"{transactions['approved']:,}")
+        # The API counts "additional_auth_required" together with "review".
+        columns[2].metric("Review or extra check", f"{transactions['review']:,}")
+        columns[3].metric("Denied", f"{transactions['denied']:,}")
+        columns[4].metric("Amount processed", f"{amount:,.2f}")
+        st.caption(f"Source: {data['source']}")
 
-        with col3:
-            st.metric(
-                label="⚡ Avg Response Time",
-                value=f"{data['avg_processing_time_ms']:.1f}ms",
-                delta="-5.2ms vs yesterday",
-                delta_color="inverse",
-            )
+    def render_models(self, data: dict[str, Any]):
+        """Render volume, flag rate and latency for each model that has scored."""
+        st.subheader("Models")
 
-        with col4:
-            st.metric(
-                label="🎯 Model Accuracy", value=f"{data['model_accuracy']:.2f}%", delta="+0.03%"
-            )
+        if not data["model_performance"]:
+            st.info("No transactions scored yet.")
+            return
 
-        with col5:
-            st.metric(label="💰 Fraud Prevented", value="$2.4M", delta="+$340K vs yesterday")
-
-    def render_transaction_trends(self, data: dict[str, Any]):
-        """Render transaction trends chart"""
-        st.subheader("📈 Transaction Trends (Last 7 Days)")
-
-        # Prepare data
-        df = pd.DataFrame(data["daily_stats"])
-        df["date"] = pd.to_datetime(df["date"])
-
-        # Create subplot
-        fig = make_subplots(
-            rows=2,
-            cols=1,
-            subplot_titles=("Daily Transactions", "Fraud Detection Rate"),
-            vertical_spacing=0.12,
-        )
-
-        # Transactions trend
-        fig.add_trace(
-            go.Scatter(
-                x=df["date"],
-                y=df["transactions"],
-                mode="lines+markers",
-                name="Total Transactions",
-                line=dict(color="#1f77b4", width=3),
-                marker=dict(size=8),
+        st.dataframe(
+            pd.DataFrame(
+                {
+                    "Model": stats["model_name"],
+                    "Scored": stats["total_predictions"],
+                    "Flagged (%)": round(100 * stats["fraud_rate"], 2),
+                    "Average latency (ms)": stats["avg_latency_ms"],
+                }
+                for stats in data["model_performance"].values()
             ),
-            row=1,
-            col=1,
+            hide_index=True,
         )
 
-        fig.add_trace(
-            go.Scatter(
-                x=df["date"],
-                y=df["fraud"],
-                mode="lines+markers",
-                name="Fraud Detected",
-                line=dict(color="#ff7f0e", width=3),
-                marker=dict(size=8),
-            ),
-            row=1,
-            col=1,
-        )
+    @st.fragment(run_every=REFRESH_SECONDS)
+    def render_analytics(self, days_back: int):
+        """Fetch and render the analytics, refreshing without reloading the page."""
+        data = self.fetch_analytics_data(days_back)
 
-        # Fraud rate
-        fraud_rate = (df["fraud"] / df["transactions"] * 100).round(2)
-        fig.add_trace(
-            go.Scatter(
-                x=df["date"],
-                y=fraud_rate,
-                mode="lines+markers",
-                name="Fraud Rate (%)",
-                line=dict(color="#d62728", width=3),
-                marker=dict(size=8),
-            ),
-            row=2,
-            col=1,
-        )
-
-        fig.update_layout(height=600, showlegend=True, title_text="Transaction Analytics")
-
-        st.plotly_chart(fig, use_container_width=True)
-
-    def render_model_performance(self, data: dict[str, Any]):
-        """Render model performance comparison"""
-        st.subheader("🤖 Model Performance Comparison")
-
-        # Prepare model performance data
-        models = list(data["model_performance"].keys())
-        metrics = ["accuracy", "precision", "recall", "f1_score"]
-
-        # Create radar chart
-        fig = go.Figure()
-
-        colors = ["#1f77b4", "#ff7f0e", "#2ca02c"]
-
-        for i, model in enumerate(models):
-            values = [data["model_performance"][model][metric] for metric in metrics]
-            values.append(values[0])  # Close the radar chart
-
-            fig.add_trace(
-                go.Scatterpolar(
-                    r=values,
-                    theta=[*metrics, metrics[0]],
-                    fill="toself",
-                    name=model.upper(),
-                    line_color=colors[i % len(colors)],
-                )
+        if data is None:
+            # Rendering zeros over absent data would look like "no fraud today"
+            # rather than "no connection".
+            st.warning(
+                "Analytics unavailable. The transaction tester below still "
+                "works if the API is reachable."
             )
+            return
 
-        fig.update_layout(
-            polar=dict(radialaxis=dict(visible=True, range=[95, 100])), showlegend=True, height=500
-        )
-
-        st.plotly_chart(fig, use_container_width=True)
-
-    def render_recent_alerts(self, data: dict[str, Any]):
-        """Render recent fraud alerts"""
-        st.subheader("🚨 Recent High-Risk Transactions")
-
-        for alert in data["recent_alerts"]:
-            risk_level = (
-                "high"
-                if alert["risk_score"] > 90
-                else "medium"
-                if alert["risk_score"] > 70
-                else "low"
-            )
-            alert_class = f"alert-{risk_level}"
-
-            st.markdown(
-                f"""
-            <div class="{alert_class}">
-                <strong>Transaction ID:</strong> {alert["id"]}<br>
-                <strong>Amount:</strong> ${alert["amount"]:,}<br>
-                <strong>Risk Score:</strong> {alert["risk_score"]:.1f}/100<br>
-                <strong>Time:</strong> {alert["timestamp"]}
-            </div>
-            """,
-                unsafe_allow_html=True,
-            )
+        self.render_summary(data)
+        self.render_models(data)
 
     def render_transaction_tester(self):
         """Render transaction testing interface"""
@@ -416,45 +290,11 @@ class FraudDetectionDashboard:
         # Sidebar
         days_back = self.render_sidebar()
 
-        # Fetch data
-        with st.spinner("Loading dashboard data..."):
-            data = self.fetch_analytics_data(days_back)
-
-        if data is None:
-            # Rendering charts over absent data would draw empty axes that look
-            # like "no fraud today" rather than "no connection".
-            st.warning(
-                "Analytics unavailable. The transaction tester below still "
-                "works if the API is reachable."
-            )
-            self.render_transaction_tester()
-            return
-
-        # Main content
-        self.render_kpi_metrics(data)
+        self.render_analytics(days_back)
 
         st.markdown("---")
 
-        # Charts section
-        col1, col2 = st.columns([2, 1])
-
-        with col1:
-            self.render_transaction_trends(data)
-
-        with col2:
-            self.render_recent_alerts(data)
-
-        # Model performance
-        self.render_model_performance(data)
-
-        st.markdown("---")
-
-        # Transaction tester
         self.render_transaction_tester()
-
-        # Auto-refresh
-        time.sleep(30)  # Refresh every 30 seconds
-        st.rerun()
 
 
 def main():

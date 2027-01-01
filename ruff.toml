@@ -60,10 +60,5 @@ ignore = [
 # docstring and page banner both say the data is invented.
 "dashboard/app.py" = ["S311"]
 
-# Plotly's own API is written as dict(color=..., width=...) throughout its
-# documentation; rewriting those to literals is churn against the idiom every
-# Plotly example uses.
-"dashboard/streamlit_app.py" = ["C408"]
-
 [format]
 quote-style = "double"

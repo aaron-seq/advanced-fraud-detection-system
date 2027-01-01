@@ -21,5 +21,4 @@ mypy==1.14.0
 # streamlit must be >= 1.37: 1.32 caps numpy<2, which cannot co-exist with the
 # numpy 2.x required for Python 3.13 wheels.
 streamlit==1.50.0
-plotly==6.5.0
 requests==2.32.5
