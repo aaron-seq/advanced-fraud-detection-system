@@ -11,7 +11,7 @@ git clone https://github.com/aaron-seq/advanced-fraud-detection-system.git
 cd advanced-fraud-detection-system
 
 python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+source .venv/bin/activate        # Git Bash: source .venv/Scripts/activate
 pip install -r requirements-dev.txt
 
 pytest
@@ -22,7 +22,7 @@ Redis, dataset or network.
 
 ## Before you open a pull request
 
-These are the checks CI runs:
+These are the main checks CI runs:
 
 ```bash
 ruff check app/ src/ tests/ dashboard/ scripts/
@@ -40,8 +40,8 @@ machine.
 - For a bug, add a test that fails without your fix.
 - Keep `src/` free of imports from `app/`. Detection code takes what it needs
   as arguments and does no network or database work.
-- When scoring can't finish, the answer must be a check by a person, never an
-  approval.
+- When scoring can't finish, the answer must be a review or an extra check,
+  never an approval.
 - Don't add a speed, accuracy or compliance claim without a way for others to
   reproduce it. Results on generated data must say so.
 - Say in the pull request what you ran and what you didn't.
@@ -49,9 +49,8 @@ machine.
 ## Good places to start
 
 The [roadmap](README.md#roadmap) and
-[known limits](README.md#known-limits) list what's missing. Issues labelled
-[good first issue](https://github.com/aaron-seq/advanced-fraud-detection-system/labels/good%20first%20issue)
-are small enough for a first pull request.
+[known limits](README.md#known-limits) list what's missing. Pick one, and say so
+in an issue before you start.
 
 ## Conduct and security
 

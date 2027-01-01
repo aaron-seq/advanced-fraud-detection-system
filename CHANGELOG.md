@@ -8,9 +8,11 @@ releases yet; the code calls itself 2.9.0.
 
 ### Changed
 
-- When a model fails, the decision is always `review`.
-- A trained model gives no opinion when a feature is missing, instead of
-  treating the gap as zero.
+- When a model or a payment check fails, the decision is `review`.
+- When a feature that a trained model needs is missing, the decision is
+  `review`. The gap used to count as zero.
+- Request bodies over 5 MB get a 413.
+- Validation errors no longer repeat the values you sent.
 - `train_model.py --data` stops if the file doesn't exist, instead of training
   on generated data.
 - Analytics keep the newest 100,000 decisions.

@@ -14,7 +14,7 @@ sequenceDiagram
     participant B as FraudDetectionBlock
 
     C->>A: POST /api/v1/detect-fraud
-    A->>A: Host, CORS, rate limit, token, input checks
+    A->>A: Rate limit, body size, CORS, host, input and token checks
     A->>S: Transaction, with headers from the live request
     S->>B: detect_fraud() in a worker thread
     B->>B: User profile (always new today)
@@ -52,9 +52,11 @@ without touching the block.
 
 `score = 100 × (0.25 device + 0.25 payment + 0.40 model + 0.10 behaviour)`
 
-When several models agree closely the score goes up by 10%, and when they
-disagree widely it goes down by 10%. A single model counts as agreement. The
-result is capped at 100. Weights and thresholds are in `FraudDetectionConfig`.
+When the models' probabilities have a standard deviation under 0.1 the score
+goes up by 10%, and when it is over 0.3 it goes down by 10%. A single model
+counts as agreement. The result is capped at 100. These weights and the
+decision thresholds are in `FraudDetectionConfig`. The weights inside the
+payment and device scores are in their own modules.
 
 The payment check also works out how strong an extra check should be, from a
 one-time code to a manual review. The API doesn't return that yet.
@@ -63,9 +65,9 @@ one-time code to a manual review. The API doesn't return that yet.
 
 | What fails | What happens |
 |---|---|
-| A model, or anything unexpected | `review`, with the cause in the server log |
+| A model, the payment checks, or anything unexpected | `review`, with the cause in the server log |
+| A feature the trained model needs is missing | `review` |
 | The device fingerprint | `additional_auth_required` |
-| The payment checks | Payment risk counts as the maximum |
 | Model files missing, broken or incomplete at startup | The built-in rule is used, and health says `"trained": false` |
 | Redis or the database | Scoring continues, and health says `degraded` |
 
@@ -79,8 +81,8 @@ number instead of an error.
 
 ## Where to add things
 
-- **User history:** implement `UserProfileRepository` and pass it in
-  `FraudDetectionService.initialize`. Something also has to save a profile
+- **User history:** implement `UserProfileRepository` and use it in place of
+  `InMemoryUserProfileRepository` in `FraudDetectionService.__init__`. Something also has to save a profile
   after each decision, which no code does today.
 - **Location or IP reputation:** replace the placeholder methods of
   `NetworkContextCollector` in

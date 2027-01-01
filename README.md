@@ -25,23 +25,25 @@ it on real payments.
 ## Quick start
 
 You need Python 3.11, 3.12 or 3.13. No database, Redis or dataset is required.
+The commands are for a Bash shell. On Windows, use Git Bash or WSL.
 
 ```bash
 git clone https://github.com/aaron-seq/advanced-fraud-detection-system.git
 cd advanced-fraud-detection-system
 
 python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+source .venv/bin/activate        # Git Bash: source .venv/Scripts/activate
 pip install -r requirements.txt
 
 cp .env.example .env
 python -c "import secrets; print('SECRET_KEY=' + secrets.token_urlsafe(32))" >> .env
 
-uvicorn app.main:app --reload
+uvicorn app.main:app
 ```
 
 The key signs the access tokens. Without one the app makes a new key each time
-it starts, so a token made in another terminal would be refused.
+it starts, so a token made in another terminal would be refused. A token lasts
+30 minutes.
 
 In a second terminal, with the same environment active, make a token and score
 a transaction:
@@ -92,8 +94,11 @@ docker compose up --build
 ```
 
 The API listens on port 8000. Compose runs it with `ENVIRONMENT=production`,
-which turns off `/api/docs` and makes `SECRET_KEY` required. PostgreSQL and
-Redis listen on your own machine only.
+which turns off `/api/docs` and makes `SECRET_KEY` required. Your network can
+reach port 8000, but not PostgreSQL or Redis.
+
+From `.env`, Compose reads only `SECRET_KEY` and `POSTGRES_PASSWORD`. Change
+other settings in `docker-compose.yml`.
 
 </details>
 
@@ -106,8 +111,9 @@ API_TOKEN=$TOKEN streamlit run dashboard/streamlit_app.py
 ```
 
 It shows the decisions the running API has recorded and has a form for testing
-one transaction. `dashboard/app.py` is a separate design demo that shows
-random numbers, and says so on the page.
+one transaction. If the API isn't on port 8000, set `API_BASE_URL` too.
+`dashboard/app.py` is a separate design demo with random numbers, and says so
+on the page.
 
 </details>
 
@@ -115,7 +121,7 @@ random numbers, and says so on the page.
 
 ```mermaid
 flowchart LR
-    R[Request] --> M[Host, CORS and rate limit checks]
+    R[Request] --> M[Rate limit, size and host checks]
     M --> A[Token and input validation]
     A --> B[FraudDetectionBlock]
     B --> D["Device, 25%"]
@@ -128,10 +134,13 @@ flowchart LR
 
 | Signal | What it looks at today | Code |
 |---|---|---|
-| Device | Browser headers: missing details, automation tools, proxy headers | `src/fraud_detection/device_fingerprinting/` |
-| Payment | Amount, device risk, and location against the user's history | `src/fraud_detection/payment_validation/` |
+| Device | Request headers: signs of automation tools and proxies | `src/fraud_detection/device_fingerprinting/` |
+| Payment | Amount and device risk. Its history checks have nothing to compare yet | `src/fraud_detection/payment_validation/` |
 | Model | Trained models in `MODEL_PATH`, or else a rule based on the size of `V1` to `V28` | `app/services/fraud_detection_service.py` |
 | Behaviour | A fixed medium value, because no user history is stored yet | `src/block/fraud_detection_block.py` |
+
+The weighted sum goes up by 10% when the models agree, and a single model
+always agrees with itself. That is how the example above reaches 31.
 
 | Score | Decision |
 |---|---|
@@ -140,8 +149,8 @@ flowchart LR
 | 70 to 89 | `review` |
 | 90 and above | `deny` |
 
-If scoring fails, the decision is `review`. A failure is never turned into an
-approval.
+A failure is never turned into an approval. If the device check fails, the
+decision is `additional_auth_required`. If anything else fails, it is `review`.
 
 `src/` holds the detection logic and never imports from `app/`, so you can test
 it without a web server. [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md)
@@ -175,8 +184,8 @@ python scripts/train_model.py --output models/
 ```
 
 Restart the API and `/api/v1/health` shows `"trained": true`. A trained model
-needs all of `V1` to `V28` and `Amount` in `features`. If any is missing, the
-model gives no opinion (0.5) instead of guessing.
+needs all of `V1` to `V28` and `Amount` in `features`. If any is missing, as in
+the quick start's example, the decision is `review`.
 
 The dataset is [Credit Card Fraud Detection](https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud)
 from the Machine Learning Group at ULB: 284,807 card transactions from two days
@@ -185,7 +194,8 @@ page. It is not included here.
 
 > [!IMPORTANT]
 > Results on generated data show that the pipeline works. They say nothing
-> about real fraud. Every report records its source in `is_real_data`.
+> about real fraud. In `metrics.json`, `is_real_data` is false for generated
+> data and true for any file you pass with `--data`.
 
 <details>
 <summary><b>How the evaluation avoids flattering itself</b></summary>
@@ -231,7 +241,7 @@ extra adds a gradient boosting model to the comparison.
 ## Configuration
 
 Settings come from environment variables or `.env`.
-[.env.example](.env.example) lists them all.
+[.env.example](.env.example) lists the ones you're likely to change.
 
 | Variable | Default | Notes |
 |---|---|---|
@@ -248,11 +258,13 @@ Settings come from environment variables or `.env`.
 
 | What you see | Why | Fix |
 |---|---|---|
-| 401 on every request | The API and the token were made with different keys | Set `SECRET_KEY` in `.env`, restart, make a new token |
+| 401 on every request | The token is over 30 minutes old, or was made with a different key | Make a new token. If that doesn't help, set `SECRET_KEY` in `.env` and restart |
+| 413 | The request body is over 5 MB | Send smaller batches |
+| `review` for every transaction after training | The request lacks some of the features the model needs | Send `V1` to `V28` and `Amount` |
 | 400 `Invalid host header` | The host name isn't allowed | Add it to `ALLOWED_HOSTS` |
 | `SECRET_KEY must be at least 32 characters` | The key is too short | Use the command in the quick start |
 | Health says `degraded` | Usually Redis isn't running | Scoring still works. Start Redis to clear it |
-| Health says `"trained": false` after training | `MODEL_PATH` isn't the folder you trained into, or a file is missing | Look for a warning in the startup log |
+| Health says `"trained": false` after training | `MODEL_PATH` isn't the folder you trained into, or `scaler.joblib` or `feature_names.joblib` is missing | Look for a warning in the startup log |
 | 429 | More than 100 requests in a minute | Wait, or raise `RATE_LIMIT_REQUESTS` |
 
 ## Known limits
@@ -260,8 +272,10 @@ Settings come from environment variables or `.env`.
 - **No accuracy on real payments is known.** No run on the real dataset is
   recorded in this repository.
 - **No user history is stored.** Every user looks new, so the behaviour signal
-  and the checks against past devices, places and amounts don't change the
-  score yet.
+  and the checks against past devices, places and amounts add the same value to
+  every score.
+- **`transaction_type` and `currency` don't affect the score.** 5,000 counts as
+  a medium amount in any currency.
 - **The API can't reach `deny` yet.** With no history and headers only, the
   highest score we could produce was 76.5, and `deny` starts at 90. Risky
   transactions come back as `review`.
