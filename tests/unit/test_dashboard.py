@@ -180,6 +180,29 @@ class TestPageRendersAgainstTheRealApi:
         assert {m.label: m.value for m in result.metric}["Decision"] == "Additional Auth Required"
         assert not any("LEGITIMATE" in str(m.value) for m in result.markdown)
 
+    def test_the_typed_transaction_id_is_the_one_sent(self, page, monkeypatch):
+        """The default held the current time, so each rerun replaced what was typed."""
+        import time
+
+        import requests
+
+        sent = []
+
+        def post(self, url, json=None, timeout=None):
+            sent.append(json)
+            raise requests.ConnectionError("not needed here")
+
+        monkeypatch.setattr(requests.Session, "post", post)
+        result = page()
+        field = next(t for t in result.text_input if t.label == "Transaction ID")
+        later = time.time() + 60
+        monkeypatch.setattr(time, "time", lambda: later)
+
+        field.input("MY-ID")
+        next(b for b in result.button if "Test Transaction" in b.label).click().run()
+
+        assert sent[0]["transaction_id"] == "MY-ID"
+
 
 class TestFailureIsVisible:
     """A dead backend must look dead, not busy."""

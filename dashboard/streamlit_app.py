@@ -183,11 +183,18 @@ class FraudDetectionDashboard:
         """Render transaction testing interface"""
         st.subheader("🧪 Test Transaction")
 
+        # Kept for the session: a default that changes makes Streamlit replace
+        # the field, and with it whatever was typed.
+        if "default_transaction_id" not in st.session_state:
+            st.session_state.default_transaction_id = f"TEST-{int(time.time())}"
+
         with st.form("transaction_test"):
             col1, col2 = st.columns(2)
 
             with col1:
-                transaction_id = st.text_input("Transaction ID", value=f"TEST-{int(time.time())}")
+                transaction_id = st.text_input(
+                    "Transaction ID", value=st.session_state.default_transaction_id
+                )
                 amount = st.number_input("Amount ($)", min_value=0.01, value=100.0, step=0.01)
                 transaction_type = st.selectbox(
                     "Transaction Type", ["purchase", "withdrawal", "transfer", "payment"]
