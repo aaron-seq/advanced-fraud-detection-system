@@ -64,7 +64,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> int:
-    args = build_parser().parse_args()
+    parser = build_parser()
+    args = parser.parse_args()
+    if args.data is not None and not args.data.is_file():
+        parser.error(f"--data: no such file: {args.data}")
 
     logging.basicConfig(
         level=logging.WARNING if args.quiet else logging.INFO,

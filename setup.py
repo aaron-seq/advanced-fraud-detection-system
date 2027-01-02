@@ -60,7 +60,7 @@ setup(
         # Streamlit monitoring dashboard.
         # streamlit >= 1.37 caps numpy<3 rather than <2, so it co-exists
         # with the numpy 2.x needed for Python 3.13.
-        "dashboard": ["streamlit>=1.37", "plotly>=5.20"],
+        "dashboard": ["streamlit>=1.37", "requests>=2.32"],
         "dev": read_requirements("requirements-dev.txt"),
     },
     # The previous console_scripts pointed at five modules, three of which

@@ -16,6 +16,7 @@ from typing import Any, Protocol
 from ..utils.error_handling import (
     DeviceFingerprintError,
     MLModelError,
+    PaymentValidationError,
     handle_error,
 )
 from ..utils.logging_utils import get_logger
@@ -193,9 +194,11 @@ class FraudDetectionBlock:
                 )
 
                 # Step 3: Validate payment source
-                payment_validation = self._validate_payment_source(
-                    transaction, device_fp, user_profile, request_id
+                payment_validation = self.payment_validator.validate(
+                    transaction, device_fp, user_profile
                 )
+                if payment_validation.error:
+                    raise PaymentValidationError(payment_validation.error)
 
                 # Step 4: Get ML predictions
                 ml_predictions = self._get_ml_predictions(transaction.features, request_id)
@@ -264,28 +267,22 @@ class FraudDetectionBlock:
             )
             return self._fallback_fraud_check(transaction, request_id, str(e))
 
-        except MLModelError as e:
-            # ML model failed - use rule-based fallback
-            logger.warning(
-                "ML model failed, using rule-based fallback",
-                extra={"error": str(e), "request_id": request_id},
-            )
-            return self._rule_based_fraud_check(transaction, request_id, str(e))
-
         except Exception as e:
-            # Unexpected error - log and return safe default
+            # Anything else, a failed model or payment check included, goes to a
+            # person. The transaction has not been scored, so it must not be
+            # approved.
             handle_error(
                 e,
-                context={
-                    "transaction_id": transaction.id,
-                    "request_id": request_id,
-                    "unexpected_error": True,
-                },
+                context={"transaction_id": transaction.id, "request_id": request_id},
                 reraise=False,
             )
 
-            # Default to manual review for safety
-            return FraudDetectionResult.from_error(error=str(e), request_id=request_id)
+            # The result is returned to the caller, so it points at the log
+            # instead of carrying the exception text.
+            return FraudDetectionResult.from_error(
+                error=f"Scoring failed; see the server log for request {request_id}",
+                request_id=request_id,
+            )
 
     def _get_user_profile(self, user_id: str) -> UserProfile:
         """Get user profile or create default for new users."""
@@ -308,29 +305,18 @@ class FraudDetectionBlock:
                 "Failed to generate device fingerprint", context={"request_id": request_id}
             ) from e
 
-    def _validate_payment_source(
-        self,
-        transaction: Transaction,
-        device_fp: DeviceFingerprint,
-        user_profile: UserProfile,
-        request_id: str | None,
-    ) -> PaymentValidationResult:
-        """Validate payment source with error handling."""
-        try:
-            return self.payment_validator.validate(transaction, device_fp, user_profile)
-        except Exception as e:
-            logger.warning(
-                "Payment validation failed", extra={"error": str(e), "request_id": request_id}
-            )
-            # Return high-risk result on validation failure
-            return PaymentValidationResult.denied(reason=f"Payment validation error: {e!s}")
-
     def _get_ml_predictions(
         self, features: dict[str, float], request_id: str | None
     ) -> dict[str, MLPrediction]:
         """Get ML predictions with error handling."""
         try:
-            return self.ml_models.predict(features)
+            predictions = self.ml_models.predict(features)
+            for prediction in predictions.values():
+                # Written so that NaN fails it: NaN is false in any comparison,
+                # which would otherwise carry it past every threshold.
+                if not 0.0 <= prediction.fraud_probability <= 1.0:
+                    raise ValueError(f"{prediction.model_name} returned no valid probability")
+            return predictions
         except Exception as e:
             raise MLModelError(
                 "Failed to get ML predictions", context={"request_id": request_id}
@@ -530,12 +516,6 @@ class FraudDetectionBlock:
                     }
                 )
 
-        # Add payment validation factors
-        if factors.payment_validation:
-            pv = factors.payment_validation
-            if pv.error:
-                explanation["risk_indicators"].append(f"Payment validation issue: {pv.error}")
-
         # Add behavioral factors
         if factors.behavioral_score > 0.5:
             explanation["risk_indicators"].append("Unusual transaction behavior detected")
@@ -582,37 +562,6 @@ class FraudDetectionBlock:
             contributing_factors=contributing_factors,
             explanation={
                 "summary": "Limited validation available, additional authentication required",
-                "fallback_reason": error,
-            },
-            model_version=self.config.model_version,
-            request_id=request_id,
-        )
-
-    def _rule_based_fraud_check(
-        self, transaction: Transaction, request_id: str | None, error: str
-    ) -> FraudDetectionResult:
-        """Rule-based fallback when ML models fail."""
-        # Simple rules
-        risk_score = 30.0
-
-        if transaction.amount > 10000:
-            risk_score += 30.0
-
-        hour = transaction.timestamp.hour
-        if 2 <= hour <= 5:
-            risk_score += 20.0
-
-        risk_level = RiskLevel.MEDIUM if risk_score > 50 else RiskLevel.LOW
-        decision = Decision.ADDITIONAL_AUTH_REQUIRED if risk_score > 50 else Decision.APPROVE
-
-        return FraudDetectionResult(
-            decision=decision,
-            risk_score=risk_score,
-            risk_level=risk_level,
-            fraud_probability=risk_score / 100,
-            contributing_factors=ContributingFactors(),
-            explanation={
-                "summary": "Rule-based analysis due to model unavailability",
                 "fallback_reason": error,
             },
             model_version=self.config.model_version,

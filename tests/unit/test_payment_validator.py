@@ -359,6 +359,54 @@ class TestDocumentedRiskMatrix:
         assert result.auth_requirement is None
 
 
+class TestPartialLocation:
+    """The API accepts a city without a country, and the validator must too."""
+
+    @pytest.mark.parametrize(
+        "location",
+        [
+            {"country": None, "country_code": None, "city": "New York"},
+            {"country": "US", "country_code": "US", "city": None},
+        ],
+    )
+    def test_a_partial_location_is_scored_not_failed(self, location):
+        result = PaymentSourceValidator().validate(
+            create_test_transaction(location=location),
+            create_test_fingerprint(),
+            create_test_user_profile(),
+        )
+
+        assert result.error is None
+        assert result.risk_score < 1.0
+
+    def test_a_known_location_without_a_country_code_is_tolerated(self):
+        profile = create_test_user_profile(
+            frequent_locations=[{"country": None, "country_code": None, "city": "New York"}]
+        )
+
+        result = PaymentSourceValidator().validate(
+            create_test_transaction(), create_test_fingerprint(), profile
+        )
+
+        assert result.error is None
+
+    def test_an_internal_failure_is_denied_without_exposing_its_text(self, monkeypatch):
+        validator = PaymentSourceValidator()
+
+        def explode(*args):
+            raise RuntimeError("internal detail 8472")
+
+        monkeypatch.setattr(validator, "_check_location", explode)
+
+        result = validator.validate(
+            create_test_transaction(), create_test_fingerprint(), create_test_user_profile()
+        )
+
+        assert result.approved is False
+        assert result.risk_score == 1.0
+        assert "8472" not in result.error
+
+
 class TestValidationFactor:
     """Tests for ValidationFactor dataclass."""
 

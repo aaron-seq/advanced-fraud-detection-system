@@ -14,6 +14,7 @@ ANALYTICS vs TELEMETRY:
 """
 
 import statistics
+from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -21,6 +22,9 @@ from typing import Any
 from ..utils.logging_utils import get_logger
 
 logger = get_logger(__name__)
+
+# Most recent decisions kept in memory. Reports cover only these.
+MAX_DECISIONS = 100_000
 
 
 @dataclass
@@ -168,8 +172,11 @@ class BusinessMetricsCollector:
     def __init__(self, config: dict[str, Any] | None = None):
         self.config = config or {}
 
-        # In-memory storage (would use database in production)
-        self._decisions: list[dict[str, Any]] = []
+        # In-memory storage (would use database in production). Bounded, because
+        # an unbounded list grows with traffic until the process is killed.
+        self._decisions: deque[dict[str, Any]] = deque(
+            maxlen=self.config.get("max_decisions", MAX_DECISIONS)
+        )
         self._model_stats: dict[str, ModelPerformanceStats] = {}
         self._feedback: dict[str, bool] = {}  # transaction_id -> is_fraud
 
@@ -433,16 +440,6 @@ class BusinessMetricsCollector:
                 }
                 for name, s in self._model_stats.items()
             },
-            "trends": self._calculate_trends(period_days),
         }
 
         return report
-
-    def _calculate_trends(self, period_days: int) -> dict[str, Any]:
-        """Calculate trend indicators."""
-        # Would implement proper trend analysis
-        return {
-            "fraud_rate_trend": "stable",
-            "volume_trend": "increasing",
-            "false_positive_trend": "decreasing",
-        }

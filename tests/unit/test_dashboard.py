@@ -25,7 +25,6 @@ from app.models.transaction_models import TransactionResponse
 # The dashboard is an optional extra (see setup.py). Skip rather than error
 # when it is not installed; requirements-dev.txt pulls it in so CI runs these.
 pytest.importorskip("streamlit", reason="dashboard extra not installed")
-pytest.importorskip("plotly", reason="dashboard extra not installed")
 
 SOURCE_PATH = Path(__file__).resolve().parents[2] / "dashboard" / "streamlit_app.py"
 SOURCE = SOURCE_PATH.read_text(encoding="utf-8")
@@ -92,6 +91,119 @@ class TestResponseContract:
         assert not unknown, f"dashboard reads fields absent from TransactionResponse: {unknown}"
 
 
+class TestPageRendersAgainstTheRealApi:
+    """
+    Run the whole page on a response the API really produced.
+
+    The checks above read the source, so they passed while the page raised
+    KeyError: 'transactions_processed' on every load with a working backend.
+    """
+
+    @pytest.fixture
+    def page(self, monkeypatch):
+        import requests
+        from fastapi.testclient import TestClient
+        from streamlit.testing.v1 import AppTest
+
+        from app.core.security import create_access_token
+        from app.main import app
+
+        headers = {"Authorization": f"Bearer {create_access_token('dashboard_test')}"}
+
+        with TestClient(app, base_url="http://localhost") as api:
+
+            def get(self, url, params=None, timeout=None):
+                path = url.removeprefix("http://localhost:8000")
+                return api.get(path, params=params, headers=headers)
+
+            monkeypatch.setattr(requests.Session, "get", get)
+            monkeypatch.delenv("API_BASE_URL", raising=False)
+
+            def render(scored=0):
+                for index in range(scored):
+                    response = api.post(
+                        "/api/v1/detect-fraud",
+                        json={
+                            "transaction_id": f"dash_{index}",
+                            "amount": 25.0,
+                            "transaction_type": "purchase",
+                        },
+                        headers=headers,
+                    )
+                    assert response.status_code == 200
+                return AppTest.from_file(str(SOURCE_PATH), default_timeout=30).run()
+
+            yield render
+
+    def test_an_empty_backend_renders(self, page):
+        result = page()
+
+        assert not result.exception
+        assert {m.label: m.value for m in result.metric}["Transactions"] == "0"
+
+    def test_the_figures_are_the_ones_the_api_recorded(self, page):
+        result = page(scored=3)
+
+        assert not result.exception
+        metrics = {m.label: m.value for m in result.metric}
+        assert metrics["Transactions"] == "3"
+        assert metrics["Amount processed"] == "75.00"
+        assert not any(m.delta for m in result.metric), "the API reports no comparisons"
+
+    def test_a_decision_without_key_factors_renders(self, page, monkeypatch):
+        """
+        A review caused by a scoring failure explains itself with a summary
+        only, and an extra check is not the same as "legitimate".
+        """
+        import requests
+
+        class Reply:
+            status_code = 200
+
+            def json(self):
+                return {
+                    "is_fraud": False,
+                    "decision": "additional_auth_required",
+                    "fraud_probability": 0.5,
+                    "risk_score": 60.0,
+                    "risk_level": "medium",
+                    "processing_time_ms": 1.0,
+                    "explanation": {"summary": "Limited validation available"},
+                }
+
+        monkeypatch.setattr(requests.Session, "post", lambda *args, **kwargs: Reply())
+        result = page()
+
+        next(b for b in result.button if "Test Transaction" in b.label).click().run()
+
+        assert not result.exception
+        assert {m.label: m.value for m in result.metric}["Decision"] == "Additional Auth Required"
+        assert not any("LEGITIMATE" in str(m.value) for m in result.markdown)
+
+    def test_the_typed_transaction_id_is_the_one_sent(self, page, monkeypatch):
+        """The default held the current time, so each rerun replaced what was typed."""
+        import time
+
+        import requests
+
+        sent = []
+
+        def post(self, url, json=None, timeout=None):
+            sent.append(json)
+            raise requests.ConnectionError("not needed here")
+
+        monkeypatch.setattr(requests.Session, "post", post)
+        result = page()
+        field = next(t for t in result.text_input if t.label == "Transaction ID")
+        later = time.time() + 60
+        monkeypatch.setattr(time, "time", lambda: later)
+
+        field.input("MY-ID")
+        next(b for b in result.button if "Test Transaction" in b.label).click().run()
+
+        assert sent[0]["transaction_id"] == "MY-ID"
+
+
 class TestFailureIsVisible:
     """A dead backend must look dead, not busy."""
 
@@ -102,6 +214,17 @@ class TestFailureIsVisible:
             raise requests.ConnectionError("connection refused")
 
         monkeypatch.setattr(dashboard.session, "get", refuse)
+
+        assert dashboard.fetch_analytics_data() is None
+
+    def test_analytics_returns_none_when_the_reply_is_not_json(self, dashboard, monkeypatch):
+        """A login page or proxy can answer 200 with HTML."""
+        import requests
+
+        reply = requests.Response()
+        reply.status_code = 200
+        reply._content = b"<html>"
+        monkeypatch.setattr(dashboard.session, "get", lambda *args, **kwargs: reply)
 
         assert dashboard.fetch_analytics_data() is None
 

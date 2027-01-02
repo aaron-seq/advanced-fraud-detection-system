@@ -7,13 +7,14 @@ were removed: every value they overrode is already an environment variable, so
 they only added a second place where the same setting could be defined.
 """
 
+import json
 import logging
 import secrets
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
@@ -42,8 +43,10 @@ class ApplicationSettings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
-        # model_path / model_reload_interval refer to ML models, not Pydantic
-        # models, so the "model_" prefix guard does not apply here.
+        # A startup error prints the rejected values, secrets included.
+        hide_input_in_errors=True,
+        # model_path refers to ML models, not Pydantic models, so the "model_"
+        # prefix guard does not apply here.
         protected_namespaces=(),
     )
 
@@ -51,7 +54,6 @@ class ApplicationSettings(BaseSettings):
     app_name: str = "Advanced Fraud Detection System"
     app_version: str = "2.9.0"
     environment: Environment = "development"
-    debug: bool = False
     port: int = 8000
 
     # Security.
@@ -67,9 +69,16 @@ class ApplicationSettings(BaseSettings):
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
 
-    # CORS / trusted hosts
-    cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
-    allowed_hosts: list[str] = ["localhost", "127.0.0.1"]
+    # CORS / trusted hosts.
+    #
+    # NoDecode hands the raw string to _split_list. Without it pydantic-settings
+    # parses list variables as JSON first, so the comma-separated form used in
+    # .env.example and docker-compose.yml raises before the app starts.
+    cors_origins: Annotated[list[str], NoDecode] = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ]
+    allowed_hosts: Annotated[list[str], NoDecode] = ["localhost", "127.0.0.1"]
 
     # Database
     database_url: str = "sqlite+aiosqlite:///./fraud_detection.db"
@@ -82,7 +91,6 @@ class ApplicationSettings(BaseSettings):
 
     # ML models
     model_path: str = "./models"
-    model_reload_interval: int = 86400
 
     # Logging
     log_level: str = "INFO"
@@ -91,7 +99,6 @@ class ApplicationSettings(BaseSettings):
 
     # Rate limiting
     rate_limit_requests: int = 100
-    rate_limit_window: int = 60
 
     # Trust proxy headers (X-Forwarded-For) for client IP resolution.
     #
@@ -101,17 +108,15 @@ class ApplicationSettings(BaseSettings):
     # overwrites the header.
     trust_proxy_headers: bool = False
 
-    # Performance
-    max_batch_size: int = 1000
-    request_timeout: int = 30
-
     @field_validator("cors_origins", "allowed_hosts", mode="before")
     @classmethod
-    def _split_comma_separated(cls, value):
+    def _split_list(cls, value):
         """Accept both JSON arrays and plain comma-separated env values."""
-        if isinstance(value, str) and not value.strip().startswith("["):
-            return [item.strip() for item in value.split(",") if item.strip()]
-        return value
+        if not isinstance(value, str):
+            return value
+        if value.strip().startswith("["):
+            return json.loads(value)
+        return [item.strip() for item in value.split(",") if item.strip()]
 
     @model_validator(mode="after")
     def _require_a_strong_secret_key(self) -> "ApplicationSettings":
