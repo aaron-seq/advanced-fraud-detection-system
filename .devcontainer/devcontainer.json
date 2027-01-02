@@ -1,0 +1,6 @@
+{
+  "name": "Advanced Fraud Detection System",
+  "image": "mcr.microsoft.com/devcontainers/python:3.13",
+  "postCreateCommand": "pip install -r requirements-dev.txt",
+  "forwardPorts": [8000]
+}

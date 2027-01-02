@@ -50,7 +50,7 @@ coverage.xml
 junit.xml
 *-output.txt
 
-# Data - the credit card dataset is large and not ours to redistribute.
+# Data - the credit card dataset is large; download it from its source.
 # Anchored for the same reason as /models/ above.
 /data/
 *.csv

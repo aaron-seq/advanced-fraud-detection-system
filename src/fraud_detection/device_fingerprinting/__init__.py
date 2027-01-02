@@ -1,11 +1,8 @@
 """
 Device Fingerprinting Package
 
-Implements advanced device fingerprinting with:
-- 2000+ device attributes
-- Network context integration
-- Behavioral signals
-- Collision/division reduction
+Builds a device fingerprint from request headers, network context and, when
+supplied, browser and behavioural attributes, then scores its risk.
 """
 
 from .attribute_collector import (

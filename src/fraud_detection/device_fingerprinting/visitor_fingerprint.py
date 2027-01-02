@@ -4,10 +4,8 @@ Visitor Fingerprint Engine
 Main entry point for device fingerprinting.
 Combines all collectors and analyzers into a unified engine.
 
-Implements Sardine-style Visitor Fingerprint methodology:
-- 2000+ device attributes
-- Network context integration
-- 95%+ collision reduction
+Through the API only the request headers and client address are available, so
+the browser attributes (canvas, WebGL, fonts, screen) stay empty.
 """
 
 from datetime import UTC, datetime
@@ -33,17 +31,11 @@ logger = get_logger(__name__)
 
 class VisitorFingerprintEngine:
     """
-    Advanced device fingerprinting with network context.
+    Device fingerprinting with network context.
 
-    Based on 2026 industry standards for fraud detection.
-
-    Features:
-    - Collects 2000+ device attributes
-    - Hierarchical fingerprinting for stability
-    - Network context integration (IP, geolocation, VPN detection)
-    - Behavioral signals (typing, mouse, navigation)
-    - 95%+ collision reduction target
-    - 97%+ division reduction target
+    - Hierarchical fingerprints (coarse, medium, fine) for stability
+    - Network context; geolocation and VPN detection are placeholders
+    - Behavioural signals (typing, mouse, navigation) when supplied
 
     Usage:
         engine = VisitorFingerprintEngine(config)

@@ -2,7 +2,7 @@
 """
 Train fraud detection models and write artefacts the API can serve.
 
-    # Against the real ULB dataset (not redistributable - see --help)
+    # Against the real ULB dataset (download it first - see --help)
     python scripts/train_model.py --data data/creditcard.csv --output models/
 
     # Against calibrated synthetic data, to exercise the pipeline
@@ -32,8 +32,8 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "The ULB Credit Card Fraud Detection dataset (284,807 real\n"
-            "transactions, 492 fraudulent) is not redistributable and is not\n"
-            "included here. Download creditcard.csv from\n"
+            "transactions, 492 fraudulent) is not included here.\n"
+            "Download creditcard.csv from\n"
             "https://www.kaggle.com/datasets/mlg-ulb/creditcardfraud and pass\n"
             "it with --data.\n\n"
             "Without --data the run uses synthetic data calibrated to that\n"

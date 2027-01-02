@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/aaron-seq/advanced-fraud-detection-system/security/policy
+    about: Please report it privately, not in a public issue.

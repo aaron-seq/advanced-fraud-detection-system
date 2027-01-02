@@ -10,13 +10,8 @@ exclude = [
     "__pycache__",
     "build",
     "dist",
-    # Standalone research scripts, kept as-is for reference. They are not
-    # imported by the application and are not held to its lint rules.
-    "Quantum_Fraud_Dectector.py",
-    "federated_learning_fraud.py",
-    "graph_neural_network_fraud.py",
-    "fraud_credit.py",
-    "CreditCardFraudUpdatedCode2025.py",
+    # Old experiments, kept as-is for reference. See research/README.md.
+    "research",
 ]
 
 [lint]

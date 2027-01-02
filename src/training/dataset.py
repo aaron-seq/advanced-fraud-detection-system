@@ -7,9 +7,9 @@ cardholders over two days in September 2013, of which 492 (0.172%) are fraud.
 V1..V28 are PCA components published in place of the raw fields, which is how
 the data can be released at all.
 
-That file is not redistributable and is not in this repository. When it is
-absent, a generator calibrated to the dataset's *published* summary statistics
-stands in so the pipeline can be exercised and tested.
+That file is not in this repository. When no path is given, a generator
+calibrated to the dataset's *published* summary statistics stands in so the
+pipeline can be exercised and tested.
 
 Every load returns the provenance alongside the data, and it is carried into
 the metrics report. Synthetic numbers must never be readable as measured ones:

@@ -1,11 +1,9 @@
 """
 Performance Tests for Fraud Detection System
 
-Tests latency, throughput, and scalability:
-- Sub-millisecond fraud check latency
-- 10,000+ TPS throughput
-- Memory usage under load
-- Concurrent request handling
+Loose upper bounds on the latency, throughput and memory of single components,
+in process and without HTTP. They catch large regressions; they are not
+benchmarks of the service.
 """
 
 import concurrent.futures
