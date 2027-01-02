@@ -14,15 +14,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 from ...block.models import (
-    BehavioralAttributes,
-    DeviceAttributes,
     DeviceFingerprint,
     NetworkAttributes,
 )
 from ...utils.error_handling import DeviceFingerprintError, handle_error
 from ...utils.logging_utils import get_logger
 from .attribute_collector import (
-    AttributeCollectionError,
     BehavioralAttributeCollector,
     DeviceAttributeCollector,
     NetworkContextCollector,
@@ -165,20 +162,6 @@ class VisitorFingerprintEngine:
 
             return fingerprint
 
-        except AttributeCollectionError as e:
-            # Edge case: partial attribute collection
-            logger.warning(
-                "Partial fingerprint generated due to missing attributes",
-                extra={
-                    "error": str(e),
-                    "collected_attributes": list(e.partial_attributes.keys()),
-                    "request_id": request_id,
-                },
-            )
-
-            # Generate fallback fingerprint with lower confidence
-            return self._generate_fallback_fingerprint(e.partial_attributes, request_id)
-
         except Exception as e:
             # Critical error - log with full context
             handle_error(
@@ -226,56 +209,6 @@ class VisitorFingerprintEngine:
             confidence *= 0.9
 
         return min(max(confidence, 0.0), 1.0)
-
-    def _generate_fallback_fingerprint(
-        self, partial_attributes: dict[str, Any], request_id: str | None
-    ) -> DeviceFingerprint:
-        """
-        Generate fallback fingerprint when full collection fails.
-
-        Uses available attributes with lower confidence score.
-        """
-        # Create basic device attributes from partials
-        device_attrs = DeviceAttributes(
-            user_agent=partial_attributes.get("user_agent", ""),
-            platform=partial_attributes.get("platform", ""),
-        )
-
-        # Generate minimal fingerprint
-        raw_fingerprint = self.fingerprint_generator.create(
-            device=device_attrs, network=NetworkAttributes(), behavioral=BehavioralAttributes()
-        )
-
-        # Low confidence for fallback
-        confidence = 0.3
-
-        # Higher risk for uncertain fingerprint
-        risk_score = 0.6
-
-        fingerprint = DeviceFingerprint(
-            id=raw_fingerprint.id,
-            confidence=confidence,
-            risk_score=risk_score,
-            collision_risk=0.5,  # High collision risk for sparse fingerprint
-            device_attrs=device_attrs,
-            network_attrs=NetworkAttributes(),
-            behavioral_attrs=BehavioralAttributes(),
-            is_known_device=False,
-            first_seen=datetime.now(UTC),
-            last_seen=datetime.now(UTC),
-            raw_attributes={"fallback": True, "partial": partial_attributes},
-        )
-
-        logger.warning(
-            "Fallback fingerprint generated",
-            extra={
-                "fingerprint_id": fingerprint.id[:16] + "...",
-                "confidence": confidence,
-                "request_id": request_id,
-            },
-        )
-
-        return fingerprint
 
     def match_fingerprint(
         self, fingerprint: DeviceFingerprint, known_fingerprints: list

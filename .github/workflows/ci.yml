@@ -118,3 +118,10 @@ jobs:
           pip install build twine
           python -m build
           twine check dist/*
+
+      # twine only checks metadata. The wheel was built with no code in it
+      # while the step above stayed green.
+      - name: Check the wheel contains the code
+        run: |
+          diff <(git ls-files app src | grep '[.]py$' | sort) \
+               <(unzip -Z1 dist/*.whl | grep '[.]py$' | sort)

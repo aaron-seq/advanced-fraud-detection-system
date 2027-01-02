@@ -29,7 +29,6 @@ from src.block.models import (
     Transaction,
     UserProfile,
 )
-from src.utils.error_handling import MLModelError
 
 
 def create_mock_dependencies():
@@ -226,30 +225,74 @@ class TestFraudDetectionBlock:
             or "limited" in str(result.explanation).lower()
         )
 
-    def test_detect_fraud_ml_model_failure_fallback(self):
-        """Test fallback when ML models fail."""
+    @pytest.mark.parametrize("amount", [1.0, 300.0, 50_000.0])
+    def test_a_model_failure_is_never_approved(self, amount):
+        """
+        A transaction the model could not score has not been checked, so it
+        goes to a person whatever its size.
+        """
         deps = create_mock_dependencies()
-
-        # Simulate ML model failure
-        deps["ml_model_service"].predict.side_effect = MLModelError("Model inference failed")
-
+        deps["ml_model_service"].predict.side_effect = ValueError("bad row in column V7")
         block = FraudDetectionBlock(**deps)
 
-        transaction = Transaction(
-            id="txn_005",
-            user_id="user_111",
-            amount=300.0,
-            features={},
+        result = block.detect_fraud(
+            Transaction(id="txn_005", user_id="user_111", amount=amount),
+            request_id="req_fail_ml",
         )
 
-        result = block.detect_fraud(transaction, request_id="req_fail_ml")
+        assert result.decision == Decision.REVIEW
+        assert result.request_id == "req_fail_ml"
 
-        # Should use rule-based fallback
-        assert result.decision in (Decision.APPROVE, Decision.ADDITIONAL_AUTH_REQUIRED)
-        assert (
-            "rule" in str(result.explanation).lower()
-            or "fallback" in str(result.explanation).lower()
+    @pytest.mark.parametrize("probability", [float("nan"), float("inf"), -0.1, 1.1])
+    def test_an_impossible_probability_goes_to_review(self, probability):
+        """NaN compares false against every threshold, so it would be approved."""
+        deps = create_mock_dependencies()
+        deps["ml_model_service"].predict.return_value = {
+            "m": MLPrediction("m", "1", fraud_probability=probability, confidence=0.9)
+        }
+
+        result = FraudDetectionBlock(**deps).detect_fraud(
+            Transaction(id="t", user_id="u", amount=10.0)
         )
+
+        assert result.decision == Decision.REVIEW
+
+    def test_a_raising_payment_check_goes_to_review(self):
+        deps = create_mock_dependencies()
+        deps["payment_validator"].validate.side_effect = RuntimeError("validator down")
+
+        result = FraudDetectionBlock(**deps).detect_fraud(
+            Transaction(id="t", user_id="u", amount=10.0)
+        )
+
+        assert result.decision == Decision.REVIEW
+
+    def test_a_payment_check_that_reports_an_error_goes_to_review(self):
+        """The validator catches its own failures and returns them as an error."""
+        deps = create_mock_dependencies()
+        deps["payment_validator"].validate.return_value = PaymentValidationResult.denied(
+            reason="Payment validation failed"
+        )
+
+        result = FraudDetectionBlock(**deps).detect_fraud(
+            Transaction(id="t", user_id="u", amount=10.0)
+        )
+
+        assert result.decision == Decision.REVIEW
+
+    @pytest.mark.parametrize("dependency", ["ml_model_service", "user_profile_repository"])
+    def test_internal_error_text_stays_out_of_the_result(self, dependency):
+        """The result is returned to the caller; the detail belongs in the log."""
+        deps = create_mock_dependencies()
+        failing = deps[dependency]
+        for method in ("predict", "get_by_user_id"):
+            getattr(failing, method).side_effect = RuntimeError("internal detail 8472")
+        block = FraudDetectionBlock(**deps)
+
+        result = block.detect_fraud(Transaction(id="t", user_id="u", amount=10.0))
+
+        assert result.decision == Decision.REVIEW
+        assert "8472" not in str(result.to_dict())
 
     def test_detect_fraud_generates_explanation(self):
         """Test that fraud detection generates explanation."""

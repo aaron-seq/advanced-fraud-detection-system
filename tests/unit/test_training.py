@@ -44,10 +44,16 @@ class TestDatasetProvenance:
         assert dataset.source.is_real is False
         assert dataset.describe()["is_real_data"] is False
 
-    def test_missing_csv_falls_back_to_synthetic_not_an_error(self, tmp_path):
-        result = load_dataset(tmp_path / "nope.csv", rows=2_000)
+    def test_no_path_generates_synthetic_data(self):
+        assert load_dataset(rows=2_000).source is DataSource.SYNTHETIC_CALIBRATED
 
-        assert result.source is DataSource.SYNTHETIC_CALIBRATED
+    def test_a_missing_csv_is_an_error(self, tmp_path):
+        """
+        Someone who names a file wants that file. Training on generated data
+        instead turns a typo into a model that has never seen a real row.
+        """
+        with pytest.raises(FileNotFoundError, match=r"nope\.csv"):
+            load_dataset(tmp_path / "nope.csv", rows=2_000)
 
     def test_real_csv_is_labelled_real(self, tmp_path, dataset):
         path = tmp_path / "creditcard.csv"

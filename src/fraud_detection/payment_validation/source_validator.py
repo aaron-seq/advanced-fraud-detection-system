@@ -189,7 +189,9 @@ class PaymentSourceValidator:
             )
 
             # Fail safe - require manual review
-            return PaymentValidationResult.denied(reason=f"Validation error: {e!s}", risk_score=1.0)
+            return PaymentValidationResult.denied(
+                reason="Payment validation failed", risk_score=1.0
+            )
 
     def _check_device_binding(
         self, device_fingerprint: DeviceFingerprint, user_profile: UserProfile
@@ -408,7 +410,7 @@ class PaymentSourceValidator:
                 details="Location data unavailable",
             )
 
-        transaction_country = transaction_location.get("country_code", "").upper()
+        transaction_country = (transaction_location.get("country_code") or "").upper()
 
         # Determine user's home country from frequent locations
         home_country = None
@@ -416,7 +418,7 @@ class PaymentSourceValidator:
             # Most frequent country
             country_counts: dict[str, int] = {}
             for loc in user_profile.frequent_locations:
-                country = loc.get("country_code", "").upper()
+                country = (loc.get("country_code") or "").upper()
                 if country:
                     country_counts[country] = country_counts.get(country, 0) + 1
 

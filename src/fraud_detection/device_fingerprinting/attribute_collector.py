@@ -16,14 +16,6 @@ from ...utils.logging_utils import get_logger
 logger = get_logger(__name__)
 
 
-class AttributeCollectionError(Exception):
-    """Raised when attribute collection partially fails."""
-
-    def __init__(self, message: str, partial_attributes: dict[str, Any] | None = None):
-        super().__init__(message)
-        self.partial_attributes = partial_attributes or {}
-
-
 class DeviceAttributeCollector:
     """
     Collects device-level attributes for fingerprinting.
@@ -53,56 +45,41 @@ class DeviceAttributeCollector:
 
         Returns:
             DeviceAttributes with collected values
-
-        Raises:
-            AttributeCollectionError: If critical attributes cannot be collected
         """
-        try:
-            headers = request_context.get("headers", {})
-            client_data = request_context.get("client_data", {})
+        headers = request_context.get("headers", {})
+        client_data = request_context.get("client_data", {})
 
-            # Parse user agent
-            user_agent = self._get_header(headers, "user-agent", "")
-            platform_info = self._parse_user_agent(user_agent)
+        # Parse user agent
+        user_agent = self._get_header(headers, "user-agent", "")
+        platform_info = self._parse_user_agent(user_agent)
 
-            # Build device attributes
-            attrs = DeviceAttributes(
-                user_agent=user_agent[:500],  # Limit length
-                screen_resolution=client_data.get("screen_resolution", ""),
-                timezone=client_data.get("timezone", ""),
-                language=self._get_header(headers, "accept-language", "")[:100],
-                platform=platform_info.get("platform", ""),
-                cpu_cores=client_data.get("cpu_cores"),
-                memory_gb=client_data.get("device_memory"),
-                gpu_renderer=client_data.get("gpu_renderer", "")[:200],
-                canvas_fingerprint=self._hash_fingerprint(
-                    client_data.get("canvas_fingerprint", "")
-                ),
-                webgl_fingerprint=self._hash_fingerprint(client_data.get("webgl_fingerprint", "")),
-                audio_fingerprint=self._hash_fingerprint(client_data.get("audio_fingerprint", "")),
-                fonts_hash=self._hash_fingerprint(str(client_data.get("fonts", []))),
-                plugins_hash=self._hash_fingerprint(str(client_data.get("plugins", []))),
-            )
+        # Build device attributes
+        attrs = DeviceAttributes(
+            user_agent=user_agent[:500],  # Limit length
+            screen_resolution=client_data.get("screen_resolution", ""),
+            timezone=client_data.get("timezone", ""),
+            language=self._get_header(headers, "accept-language", "")[:100],
+            platform=platform_info.get("platform", ""),
+            cpu_cores=client_data.get("cpu_cores"),
+            memory_gb=client_data.get("device_memory"),
+            gpu_renderer=client_data.get("gpu_renderer", "")[:200],
+            canvas_fingerprint=self._hash_fingerprint(client_data.get("canvas_fingerprint", "")),
+            webgl_fingerprint=self._hash_fingerprint(client_data.get("webgl_fingerprint", "")),
+            audio_fingerprint=self._hash_fingerprint(client_data.get("audio_fingerprint", "")),
+            fonts_hash=self._hash_fingerprint(str(client_data.get("fonts", []))),
+            plugins_hash=self._hash_fingerprint(str(client_data.get("plugins", []))),
+        )
 
-            logger.debug(
-                "Device attributes collected",
-                extra={
-                    "platform": attrs.platform,
-                    "has_canvas": bool(attrs.canvas_fingerprint),
-                    "has_webgl": bool(attrs.webgl_fingerprint),
-                },
-            )
+        logger.debug(
+            "Device attributes collected",
+            extra={
+                "platform": attrs.platform,
+                "has_canvas": bool(attrs.canvas_fingerprint),
+                "has_webgl": bool(attrs.webgl_fingerprint),
+            },
+        )
 
-            return attrs
-
-        except Exception as e:
-            logger.warning(f"Partial device attribute collection: {e}")
-            raise AttributeCollectionError(
-                f"Failed to collect device attributes: {e}",
-                partial_attributes={
-                    "user_agent": request_context.get("headers", {}).get("user-agent", "")
-                },
-            ) from e
+        return attrs
 
     def _get_header(self, headers: dict[str, Any], name: str, default: str = "") -> str:
         """Get header value (case-insensitive)."""
@@ -187,52 +164,47 @@ class NetworkContextCollector:
         Returns:
             NetworkAttributes with collected values
         """
-        try:
-            headers = request_context.get("headers", {})
+        headers = request_context.get("headers", {})
 
-            # Get IP address (considering proxies)
-            ip_address = self._get_client_ip(request_context, headers)
+        # Get IP address (considering proxies)
+        ip_address = self._get_client_ip(request_context, headers)
 
-            # Determine IP version
-            ip_version = "6" if ":" in ip_address else "4"
+        # Determine IP version
+        ip_version = "6" if ":" in ip_address else "4"
 
-            # Get geolocation (would integrate with GeoIP service)
-            geolocation = self._get_geolocation(ip_address)
+        # Get geolocation (would integrate with GeoIP service)
+        geolocation = self._get_geolocation(ip_address)
 
-            # Detect VPN/Proxy (simplified - would use threat intelligence)
-            is_vpn, is_proxy, is_tor, is_datacenter = self._detect_anonymizers(ip_address, headers)
+        # Detect VPN/Proxy (simplified - would use threat intelligence)
+        is_vpn, is_proxy, is_tor, is_datacenter = self._detect_anonymizers(ip_address, headers)
 
-            # Get threat score (would use IP reputation service)
-            threat_score = self._get_threat_score(ip_address)
+        # Get threat score (would use IP reputation service)
+        threat_score = self._get_threat_score(ip_address)
 
-            attrs = NetworkAttributes(
-                ip_address=ip_address,
-                ip_version=ip_version,
-                geolocation=geolocation,
-                isp=geolocation.get("isp", ""),
-                organization=geolocation.get("org", ""),
-                is_vpn=is_vpn,
-                is_proxy=is_proxy,
-                is_tor=is_tor,
-                is_datacenter=is_datacenter,
-                threat_score=threat_score,
-            )
+        attrs = NetworkAttributes(
+            ip_address=ip_address,
+            ip_version=ip_version,
+            geolocation=geolocation,
+            isp=geolocation.get("isp", ""),
+            organization=geolocation.get("org", ""),
+            is_vpn=is_vpn,
+            is_proxy=is_proxy,
+            is_tor=is_tor,
+            is_datacenter=is_datacenter,
+            threat_score=threat_score,
+        )
 
-            logger.debug(
-                "Network attributes collected",
-                extra={
-                    "ip_version": ip_version,
-                    "country": geolocation.get("country", "Unknown"),
-                    "is_vpn": is_vpn,
-                    "threat_score": threat_score,
-                },
-            )
+        logger.debug(
+            "Network attributes collected",
+            extra={
+                "ip_version": ip_version,
+                "country": geolocation.get("country", "Unknown"),
+                "is_vpn": is_vpn,
+                "threat_score": threat_score,
+            },
+        )
 
-            return attrs
-
-        except Exception as e:
-            logger.warning(f"Error collecting network attributes: {e}")
-            return NetworkAttributes()
+        return attrs
 
     def _get_client_ip(self, request_context: dict[str, Any], headers: dict[str, Any]) -> str:
         """Extract client IP considering proxy headers."""
@@ -337,34 +309,29 @@ class BehavioralAttributeCollector:
         Returns:
             BehavioralAttributes with collected values
         """
-        try:
-            behavioral_data = request_context.get("behavioral_data", {})
+        behavioral_data = request_context.get("behavioral_data", {})
 
-            attrs = BehavioralAttributes(
-                typing_speed_wpm=behavioral_data.get("typing_speed"),
-                typing_cadence=behavioral_data.get("typing_cadence", []),
-                mouse_speed=behavioral_data.get("mouse_speed"),
-                mouse_acceleration=behavioral_data.get("mouse_acceleration"),
-                scroll_behavior=behavioral_data.get("scroll_behavior"),
-                session_duration_seconds=behavioral_data.get("session_duration"),
-                pages_visited=behavioral_data.get("pages_visited", 0),
-                interaction_pattern_hash=self._hash_interaction_pattern(behavioral_data),
-            )
+        attrs = BehavioralAttributes(
+            typing_speed_wpm=behavioral_data.get("typing_speed"),
+            typing_cadence=behavioral_data.get("typing_cadence", []),
+            mouse_speed=behavioral_data.get("mouse_speed"),
+            mouse_acceleration=behavioral_data.get("mouse_acceleration"),
+            scroll_behavior=behavioral_data.get("scroll_behavior"),
+            session_duration_seconds=behavioral_data.get("session_duration"),
+            pages_visited=behavioral_data.get("pages_visited", 0),
+            interaction_pattern_hash=self._hash_interaction_pattern(behavioral_data),
+        )
 
-            logger.debug(
-                "Behavioral attributes collected",
-                extra={
-                    "has_typing_data": attrs.typing_speed_wpm is not None,
-                    "has_mouse_data": attrs.mouse_speed is not None,
-                    "pages_visited": attrs.pages_visited,
-                },
-            )
+        logger.debug(
+            "Behavioral attributes collected",
+            extra={
+                "has_typing_data": attrs.typing_speed_wpm is not None,
+                "has_mouse_data": attrs.mouse_speed is not None,
+                "pages_visited": attrs.pages_visited,
+            },
+        )
 
-            return attrs
-
-        except Exception as e:
-            logger.warning(f"Error collecting behavioral attributes: {e}")
-            return BehavioralAttributes()
+        return attrs
 
     def _hash_interaction_pattern(self, behavioral_data: dict[str, Any]) -> str:
         """Create hash of interaction pattern for comparison."""
