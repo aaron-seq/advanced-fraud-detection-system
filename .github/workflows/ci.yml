@@ -129,3 +129,56 @@ jobs:
         run: |
           diff <(git ls-files app src | grep '[.]py$' | sort) \
                <(unzip -Z1 dist/*.whl | grep '[.]py$' | sort)
+
+  docker:
+    name: Docker Compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # The same commands as the README's Docker section.
+      - name: Write .env
+        run: |
+          cp .env.example .env
+          python3 -c "import secrets; print('SECRET_KEY=' + secrets.token_urlsafe(32))" >> .env
+
+      # --wait fails the step unless every container reports healthy.
+      - name: Build and start
+        run: docker compose up --build --detach --wait --wait-timeout 180
+
+      # /api/v1/health answers 200 even when a part is down, so the container
+      # health check alone would miss a broken database or Redis connection.
+      - name: Check the database, Redis and the model
+        run: |
+          curl -fsS http://127.0.0.1:8000/api/v1/health | tee health.json
+          jq -e '.status == "healthy"' health.json
+
+      - name: Score a transaction
+        run: |
+          body='{"transaction_id": "ci_1", "amount": 25.0, "transaction_type": "purchase"}'
+          url=http://127.0.0.1:8000/api/v1/detect-fraud
+
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$url" \
+            -H "Content-Type: application/json" -d "$body")
+          echo "Without a token: $code"
+          test "$code" = 401
+
+          token=$(docker compose exec -T api python -c \
+            "from app.core.security import create_access_token; print(create_access_token('ci'))")
+          curl -fsS -X POST "$url" -H "Authorization: Bearer $token" \
+            -H "Content-Type: application/json" -d "$body" | tee score.json
+          jq -e '.decision and (.risk_score | type == "number")' score.json
+
+      # Both have a public default password or none, so they must not be
+      # reachable from the network.
+      - name: Check PostgreSQL and Redis listen on this machine only
+        run: |
+          test "$(docker compose port postgres 5432)" = 127.0.0.1:5432
+          test "$(docker compose port redis 6379)" = 127.0.0.1:6379
+
+      - name: Show container logs
+        if: failure()
+        run: |
+          docker compose ps --all
+          docker compose logs --no-color
