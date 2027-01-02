@@ -46,7 +46,7 @@ PyJWT==2.15.1
 # 2.3.x declares requires-python >=3.11, matching this project's floor, and
 # ships wheels for cp311 through cp314.
 numpy==2.4.6
-pandas==2.2.3
+pandas==3.1.2
 joblib==1.6.0
 
 # Required at runtime, not just for training: the trained artefacts in
