@@ -7,10 +7,10 @@
 pytest==8.3.4
 pytest-asyncio==0.24.0
 pytest-cov==6.0.0
-httpx==0.28.1          # required by fastapi.testclient
+httpx==0.29.0          # required by fastapi.testclient
 
 # Linting and type checking
-ruff==0.16.0
+ruff==0.17.8
 mypy==1.14.0
 
 # Dashboard extras. Required so tests/unit/test_dashboard.py actually runs in
@@ -20,5 +20,5 @@ mypy==1.14.0
 #
 # streamlit must be >= 1.37: 1.32 caps numpy<2, which cannot co-exist with the
 # numpy 2.x required for Python 3.13 wheels.
-streamlit==1.50.0
-requests==2.32.5
+streamlit==1.69.0
+requests==2.34.2
