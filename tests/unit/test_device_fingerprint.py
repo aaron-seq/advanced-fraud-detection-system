@@ -28,6 +28,7 @@ from src.fraud_detection.device_fingerprinting.risk_evaluator import (
 from src.fraud_detection.device_fingerprinting.visitor_fingerprint import (
     VisitorFingerprintEngine,
 )
+from src.utils.error_handling import DeviceFingerprintError
 
 
 class TestDeviceAttributeCollector:
@@ -434,6 +435,32 @@ class TestVisitorFingerprintEngine:
         # Should still generate a fingerprint, just with lower confidence
         assert fingerprint.id
         assert fingerprint.confidence < 0.8  # Lower confidence due to sparse data
+
+
+class TestCollectorFailure:
+    """
+    A failed check must not look like a clean device. The collectors used to
+    return blanks, which scored lower than the real answer.
+    """
+
+    @pytest.mark.parametrize(
+        ("collector", "method"),
+        [
+            ("device_collector", "_parse_user_agent"),
+            ("network_collector", "_get_geolocation"),
+            ("behavioral_collector", "_hash_interaction_pattern"),
+        ],
+    )
+    def test_it_is_reported_not_hidden(self, monkeypatch, collector, method):
+        engine = VisitorFingerprintEngine()
+
+        def fail(*args):
+            raise RuntimeError("provider down")
+
+        monkeypatch.setattr(getattr(engine, collector), method, fail)
+
+        with pytest.raises(DeviceFingerprintError):
+            engine.generate_fingerprint({"headers": {"user-agent": "x"}})
 
 
 if __name__ == "__main__":

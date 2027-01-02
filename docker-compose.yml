@@ -18,7 +18,8 @@ services:
       # Local development only. Supply via .env for anything shared.
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fraud_password}
     ports:
-      - "5432:5432"
+      # Loopback only: the default password is public in this file.
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -31,7 +32,8 @@ services:
     image: redis:7-alpine
     command: redis-server --appendonly yes
     ports:
-      - "6379:6379"
+      # Loopback only: this Redis has no password.
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:

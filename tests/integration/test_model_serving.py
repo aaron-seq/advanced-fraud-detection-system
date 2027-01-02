@@ -7,6 +7,8 @@ confident probability rather than an error. Nothing downstream can tell the
 difference.
 """
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -16,6 +18,7 @@ from app.services.fraud_detection_service import (
     HeuristicMLModel,
     JoblibEnsembleModel,
 )
+from src.block.models import Transaction
 from src.training.dataset import FEATURE_COLUMNS, generate_calibrated
 from src.training.pipeline import TrainingConfig, save_artifacts, train
 
@@ -137,12 +140,68 @@ class TestDiscrimination:
             > typical["logistic_regression"].fraud_probability
         )
 
-    def test_missing_features_default_to_zero_without_raising(self, artefacts):
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("dropped", ["V28", "Amount", None], ids=["one", "amount", "all"])
+    async def test_incomplete_features_go_to_review(self, artefacts, dropped):
+        """
+        Gaps used to be filled with 0.0, the average of every component, so
+        leaving features out made a transaction look more ordinary.
+        """
+        features = {n: 4.0 for n in FEATURE_COLUMNS if dropped is not None and n != dropped}
+        service = FraudDetectionService()
+        await service.initialize(str(artefacts))
+
+        result = await service.analyze_transaction(
+            Transaction(id="t", user_id="u", amount=100.0, features=features)
+        )
+
+        assert result["decision"] == "review"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("value", [1e6, -1e6, 1e38, -1e308])
+    @pytest.mark.parametrize("name", ["V1", "V14", "Amount"])
+    async def test_implausible_features_go_to_review(self, artefacts, name, value):
+        """A model's output means nothing this far from anything it was trained on."""
+        features = {**dict.fromkeys(FEATURE_COLUMNS, 0.1), name: value}
+        service = FraudDetectionService()
+        await service.initialize(str(artefacts))
+
+        result = await service.analyze_transaction(
+            Transaction(id="t", user_id="u", amount=100.0, features=features)
+        )
+
+        assert result["decision"] == "review"
+
+    def test_the_largest_amount_in_the_real_dataset_is_plausible(self, artefacts):
+        """25,691.16 is a real purchase, so the check must leave it alone."""
         service = FraudDetectionService._load_model_service(str(artefacts))
 
-        prediction = service.predict({"V1": 1.0})["logistic_regression"]
+        assert service.predict({**dict.fromkeys(FEATURE_COLUMNS, 0.1), "Amount": 25_691.16})
 
-        assert 0.0 <= prediction.fraud_probability <= 1.0
+
+class TestDamagedSidecars:
+    """A bad file beside the models must not stop the service from starting."""
+
+    @pytest.fixture
+    def copied(self, artefacts, tmp_path):
+        import shutil
+
+        return Path(shutil.copytree(artefacts, tmp_path / "models"))
+
+    @pytest.mark.parametrize("content", [b"[]", b"\xff\xfe\xfa", b"{"])
+    def test_an_unreadable_report_leaves_the_version_unknown(self, copied, content):
+        (copied / "metrics.json").write_bytes(content)
+
+        assert FraudDetectionService._load_model_service(str(copied))._version == "unknown"
+
+    def test_feature_names_saved_as_an_array_load(self, copied):
+        import joblib
+
+        joblib.dump(np.array(FEATURE_COLUMNS), copied / "feature_names.joblib")
+
+        assert isinstance(
+            FraudDetectionService._load_model_service(str(copied)), JoblibEnsembleModel
+        )
 
 
 class TestHeuristicIsDistinguishable:

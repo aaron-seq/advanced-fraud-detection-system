@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from src.analytics import BusinessMetricsCollector
+from src.analytics.business_metrics import MAX_DECISIONS
 from src.block.fraud_detection_block import FraudDetectionBlock, FraudDetectionConfig
 from src.block.models import (
     DeviceFingerprint,
@@ -33,6 +34,11 @@ from src.telemetry import get_metrics
 logger = logging.getLogger(__name__)
 
 HEURISTIC_MODEL_NAME = "heuristic-baseline"
+
+# Furthest a scaled feature may sit from the training mean, in standard
+# deviations. The largest purchase in the ULB dataset is about 100 away. Beyond
+# that a model still returns a probability, but it means nothing.
+MAX_SCALED_MAGNITUDE = 1000.0
 
 
 class FingerprintEngineAdapter:
@@ -128,13 +134,25 @@ class JoblibEnsembleModel:
     def predict(self, features: dict[str, float]) -> dict[str, MLPrediction]:
         import numpy as np
 
+        missing = [name for name in self._feature_names if name not in features]
+        if missing:
+            # Filling the gaps with 0.0 would score an average, unremarkable
+            # row. Raising sends the transaction to review.
+            raise ValueError(
+                f"{len(missing)} of {len(self._feature_names)} model features are missing, "
+                f"starting with {missing[0]}"
+            )
+
         # Column order comes from feature_names.joblib. Reconstructing a row
         # from a dict in any other order would silently score the wrong values
         # into the wrong coefficients.
-        row = np.array([[features.get(name, 0.0) for name in self._feature_names]])
+        row = np.array([[features[name] for name in self._feature_names]])
 
         if self._scaler is not None:
             row = self._scaler.transform(row)
+
+        if not np.all(np.abs(row) <= MAX_SCALED_MAGNITUDE):
+            raise ValueError("a model feature is implausibly far from the training data")
 
         predictions = {}
         for name, model in self._models.items():
@@ -236,7 +254,7 @@ class FraudDetectionService:
         try:
             for artefact in artefacts:
                 if artefact.stem == "feature_names":
-                    feature_names = joblib.load(artefact)
+                    feature_names = list(joblib.load(artefact))
                 elif artefact.stem == "scaler":
                     scaler = joblib.load(artefact)
                 else:
@@ -299,11 +317,10 @@ class FraudDetectionService:
 
         try:
             report = json.loads(metrics.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
-            logger.warning("Could not read %s: %s", metrics, exc)
+            return str(report["trained_at"])
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            logger.warning("Could not read a version from %s: %s", metrics, exc)
             return "unknown"
-
-        return str(report.get("trained_at", "unknown"))
 
     def model_health(self) -> dict[str, Any]:
         """Report which scorer is active and whether it is a trained model."""
@@ -360,7 +377,9 @@ class FraudDetectionService:
         """
         report = self.metrics.generate_report(period_days=days_back)
         report["realtime"] = self.metrics.get_realtime_stats()
-        report["source"] = "in-process counters since startup; not persisted"
+        report["source"] = (
+            f"in-process counters since startup, newest {MAX_DECISIONS:,} decisions; not persisted"
+        )
         report["model"] = self.model_health()
         return report
 

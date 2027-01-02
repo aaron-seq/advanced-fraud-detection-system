@@ -6,10 +6,14 @@ its configuration once at startup, so a weak value accepted here is a weak
 value for the lifetime of the process.
 """
 
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
 from app.core.config import MINIMUM_SECRET_KEY_LENGTH, ApplicationSettings
+
+ENV_EXAMPLE = Path(__file__).resolve().parents[2] / ".env.example"
 
 
 def settings(**overrides) -> ApplicationSettings:
@@ -91,3 +95,56 @@ class TestCorsOrigins:
         """The env var arrives as one string; every value must be usable."""
         parsed = settings(cors_origins="https://a.example, https://b.example")
         assert parsed.cors_origins == ["https://a.example", "https://b.example"]
+
+
+class TestEnvironmentLoading:
+    """
+    Values passed as arguments skip the environment parser, so the tests above
+    stayed green while the same value in a real environment variable stopped
+    the app from starting.
+    """
+
+    @pytest.mark.parametrize(
+        "value",
+        ["localhost,127.0.0.1,api", '["localhost", "127.0.0.1", "api"]'],
+        ids=["comma-separated", "json"],
+    )
+    def test_lists_are_read_from_environment_variables(self, monkeypatch, value):
+        monkeypatch.setenv("ALLOWED_HOSTS", value)
+        monkeypatch.setenv("CORS_ORIGINS", "https://a.example")
+
+        parsed = settings()
+
+        assert parsed.allowed_hosts == ["localhost", "127.0.0.1", "api"]
+        assert parsed.cors_origins == ["https://a.example"]
+
+    def test_the_example_env_file_loads(self, monkeypatch):
+        """The quick start tells people to copy it to .env."""
+        for name in ApplicationSettings.model_fields:
+            monkeypatch.delenv(name.upper(), raising=False)
+
+        parsed = ApplicationSettings(_env_file=ENV_EXAMPLE)
+
+        assert parsed.allowed_hosts == ["localhost", "127.0.0.1"]
+
+    def test_a_rejected_setting_does_not_print_secrets(self, monkeypatch):
+        """Startup errors end up in logs, and the input can hold a password."""
+        monkeypatch.setenv("SECRET_KEY", "short-secret")
+
+        with pytest.raises(ValidationError) as error:
+            settings()
+
+        assert "short-secret" not in str(error.value)
+
+    def test_every_documented_variable_is_a_real_setting(self):
+        """A variable nothing reads looks configurable and is not."""
+        documented = {
+            line.split("=")[0].lower()
+            for line in ENV_EXAMPLE.read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("#")
+        }
+
+        # Read by docker-compose.yml, not by the app.
+        compose_only = {"postgres_password"}
+
+        assert documented - compose_only <= set(ApplicationSettings.model_fields)
